@@ -744,7 +744,7 @@ function construirJsonVSliceGCD(datos, opciones = {}) {
             "previewStart": 0,
             "previewEnd": 0
         },
-        "generatedBy": "Chart Editor GCD",
+        "generatedBy": "Slice GCD",
         "timeFormat": "ms",
         // Preview #4 Timing: exporta toda la lista timeChanges si el chart la tiene
         "timeChanges": (function () {
@@ -767,7 +767,7 @@ function construirJsonVSliceGCD(datos, opciones = {}) {
         Object.keys(pd).forEach((k) => { if (k === "album") orden.stickerPack = inputStickers; orden[k] = pd[k]; });
         metadataData.playData = orden;
     }
-    if (!esDefault) metadataData.variation = opciones.variacion;
+    // FNF V-Slice oficial no lleva propiedad "variation" en el metadata.json (la variación va en el nombre del archivo).
 
     // - notes: por dificultad.
     // - events: UN SOLO ARRAY GLOBAL a nivel raíz (eventos compartidos en el editor).
@@ -790,7 +790,7 @@ function construirJsonVSliceGCD(datos, opciones = {}) {
         "scrollSpeed": scrollSpeedEntries,
         "events": vSliceEvents,
         "notes": vSliceNotes,
-        "generatedBy": "Chart Editor GCD"
+        "generatedBy": "Slice GCD"
     };
     return { metadataData, chartData, ordenadas };
 }
@@ -861,7 +861,7 @@ function descargarBlobGCD(contenido, nombre) {
     document.body.appendChild(dlElem);
     dlElem.click();
     document.body.removeChild(dlElem);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 function menuGuardarChartTo() {
@@ -1035,6 +1035,7 @@ function guardarHandoffFNFGCD(paquete) {
 }
 
 async function abrirFNFGCD() {
+    if (window.GCDAudio && typeof GCDAudio.pausarPorExterno === "function") GCDAudio.pausarPorExterno();
     document.getElementById("menu-vista-wrapper")?.classList.remove("open");
     if (!currentChartData) { alert("Abre un chart primero para jugarlo en FNF GCD."); return; }
     // La pestaña se abre ya (en el clic) para que el navegador no la bloquee.
@@ -1103,6 +1104,7 @@ function paqueteFNFGCD() {
 })();
 
 function abrirTestSongAPK() {
+    if (window.GCDAudio && typeof GCDAudio.pausarPorExterno === "function") GCDAudio.pausarPorExterno();
     const base = (location.origin || "") + "/testsong/index.html";
     try {
         if (window.GCDAndroid && typeof window.GCDAndroid.openExternalUrl === "function") {

@@ -1515,7 +1515,7 @@ function abrirSelectorNoteKind() {
     const imp = noteEventsUI.importacion;
     const input = document.getElementById("note-kind-file");
     if (!imp || !input) return;
-    input.accept = NK_PASOS[imp.paso].accept;
+    input.removeAttribute("accept");
     input.multiple = true;
     input.value = "";
     try { input.click(); } catch (e) { }

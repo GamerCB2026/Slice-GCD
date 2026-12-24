@@ -1,0 +1,56 @@
+/* sx22: rendimiento. No cambia el aspecto: solo evita trabajo por frame. */
+/* Pestaña oculta o ventana en segundo plano: se pausan todas las animaciones CSS. */
+html.gcd-pausado *, html.gcd-pausado *::before, html.gcd-pausado *::after { animation-play-state: paused !important; }
+
+/* Tarjetas de proyectos: cada tarjeta se pinta aislada (menos recálculo al hacer scroll). */
+#main-menu .pg-panel .folder-card.pg-card { contain: layout style; }
+
+/* Móvil / APK: menos desenfoque en modales (el blur es caro en GPU móvil). */
+@media (max-width: 760px), (pointer: coarse) {
+  .ce-modal-bg, .shd-modal-bg, .sx-modal { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Botón Comenzar: el brillo infinito animaba "filter"; se usa opacidad (solo transform/opacity). */
+.gcd-start { animation-name: gcd-start-in, gcd-start-glow-op !important; }
+@keyframes gcd-start-glow-op { 0%, 100% { opacity: 1; } 50% { opacity: .88; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+}
+
+
+/* === Optimización exclusiva APK (Android WebView / GPU Mali) al chartear y reproducir === */
+html.gcd-apk-movil #editor-workspace .grid-cell,
+html.gcd-apk-movil #editor-workspace .note-item,
+html.gcd-apk-movil #editor-workspace button {
+  touch-action: manipulation;
+}
+html.gcd-apk-movil #scroll-workspace {
+  -webkit-overflow-scrolling: touch;
+  contain: layout style;
+}
+html.gcd-apk-movil.gcd-apk-playing #editor-workspace *,
+html.gcd-apk-movil.gcd-apk-playing #editor-workspace *::before,
+html.gcd-apk-movil.gcd-apk-playing #editor-workspace *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+  transition: none !important;
+}
+html.gcd-apk-movil.gcd-apk-playing .gcd-nav-copo,
+html.gcd-apk-movil.gcd-apk-playing .gcd-fx-glow,
+html.gcd-apk-movil.gcd-apk-playing .gcd-fx-lines {
+  animation-play-state: paused !important;
+}
+
+
+/* Ocultar etiqueta de versión (.beta-badge) al entrar a cualquier editor (especialmente cómodo en vertical) */
+html:has(#editor-workspace.active) .beta-badge,
+html:has(#stage-editor:not(.hidden)) .beta-badge,
+html:has(#anim-editor:not(.hidden)) .beta-badge,
+html:has(#cam-editor:not([hidden]):not(.hidden)) .beta-badge,
+html:has(#shd-editor:not([hidden]):not(.hidden)) .beta-badge,
+body.ce-abierto .beta-badge,
+body.shd-abierto .beta-badge {
+  display: none !important;
+}

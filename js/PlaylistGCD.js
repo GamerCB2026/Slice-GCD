@@ -15,11 +15,13 @@
   var APK = !!(window.GCDAndroid || window.GCDDesktop || document.documentElement.classList.contains("gcd-apk"));
   var el = new Audio(); el.preload = "auto"; el.loop = false;
   var urlActual = null, nombreActual = "", cargado = false, modalAbierto = false;
+  var cargadoOk = false, pendienteGuardar = false;
 
   function t(s) { return typeof window.gcdT === "function" ? window.gcdT(s) : s; }
   function toast(m) { if (typeof mostrarToastGCD === "function") mostrarToastGCD(t(m)); else console.log(m); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function guardar() {
+    if (!cargadoOk) { pendienteGuardar = true; return Promise.resolve(); }
     var c = { listas: est.listas, activa: est.activa, sel: est.sel, modo: est.modo, enMenu: est.enMenu, sonando: est.sonando, idx: est.idx };
     return AlmacenGCD.metaSet(META, c).catch(function (e) { console.warn(e); });
   }
@@ -399,15 +401,27 @@
     }
     if (!window.AlmacenGCD) return;
     if (window.GCDAudio && GCDAudio.registrarPlaylist) GCDAudio.registrarPlaylist(el);
-    AlmacenGCD.metaGet(META, null).then(function (c) {
+    var intentosCarga = 0;
+    function cargarMeta() {
+    return AlmacenGCD.metaGet(META, null).then(function (c) {
       if (c && Array.isArray(c.listas)) {
         est.listas = c.listas; est.activa = c.activa || null; est.sel = c.sel || (c.listas[0] && c.listas[0].id) || null;
         est.modo = c.modo === "aleatorio" ? "aleatorio" : "orden"; est.enMenu = !!c.enMenu; est.sonando = !!c.sonando; est.idx = +c.idx || 0;
-      }
+        cargadoOk = true;
+      } else if (c && typeof c === "object") {
+        console.warn("playlist: metadatos con formato inesperado; no se sobrescriben");
+      } else cargadoOk = true;
+      if (cargadoOk && pendienteGuardar) { pendienteGuardar = false; guardar(); }
       cargado = true;
       if (lista(est.activa)) { rehacerOrden(); cargar(est.idx); } else { est.activa = null; aplicarAudio(); }
       pintar();
-    }).catch(function (e) { console.warn(e); cargado = true; pintar(); });
+    }).catch(function (e) {
+      console.warn(e);
+      if (++intentosCarga < 5) return new Promise(function (r) { setTimeout(r, 600 * intentosCarga); }).then(cargarMeta);
+      cargado = true; pintar();
+    });
+    }
+    cargarMeta();
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && modal && !modal.hidden) { if (typeof window.gcdModalAbierto === "function" && window.gcdModalAbierto()) return; cerrar(); } });
     window.addEventListener("gcd-idioma", pintar);
   }

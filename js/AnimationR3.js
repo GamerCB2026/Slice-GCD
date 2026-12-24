@@ -1,7 +1,7 @@
 // V0.8.3 R3 — Animation Editor: Sprite = sprites literales / Animación = poses organizadas, sin panel izquierdo
 // (todo a la derecha + Flip X), offset propio por pose, Transparencia (último frame del idle al 40%),
 // asignación de animaciones organizada, flujo de importación con detección + carpeta obligatoria, y Archivos > Guardar .json.
-Object.assign(ae, { transp: false, spr: 0, zoomSpr: 1 });
+Object.assign(ae, { transp: false, spr: 0, zoomSpr: 1, bfAlpha: 0 });
 
 // ---------- Sprites literales ----------
 function aeSpritesLiterales() {
@@ -50,6 +50,15 @@ aeBucle = function (t) {
         for (let y = y0, r = 0; y < c.height; y += g, r++) for (let x = x0 + (r % 2 ? g : 0); x < c.width; x += g * 2) ctx.fillRect(x, y, g, g); }
     ctx.strokeStyle = claro ? "rgba(90,96,106,.25)" : "rgba(170,176,186,.18)"; ctx.beginPath();
     ctx.moveTo(c.width / 2 - ae.cam.x * Z, 0); ctx.lineTo(c.width / 2 - ae.cam.x * Z, c.height); ctx.moveTo(0, c.height / 2 - ae.cam.y * Z); ctx.lineTo(c.width, c.height / 2 - ae.cam.y * Z); ctx.stroke();
+    if (ae.bfAlpha > 0 && ae.bf) {
+        const bfIdle = ae.bf.anims && (ae.bf.anims.idle || Object.values(ae.bf.anims)[0]);
+        if (bfIdle && bfIdle.frames.length) {
+            const flipAntes = ae.flip; ae.flip = false;
+            ctx.globalAlpha = Math.max(0, Math.min(1, ae.bfAlpha / 100));
+            aeDibujarFrame(ctx, ae.bf, bfIdle, bfIdle.frames.length - 1, aeMatriz(c, ae.bf, bfIdle).m);
+            ctx.globalAlpha = 1; ae.flip = flipAntes;
+        }
+    }
     let etiqueta = "";
     if (ae.pj && !modoAnim) { const s = aeSpriteActual(); if (s) { ae.caja = aeDibujarSprite(ctx, c, s); etiqueta = `${s.nombre} · ${ae.spr + 1}/${aeSpritesLiterales().length}`; } }
     else if (ae.pj && a) {
@@ -91,8 +100,8 @@ function aePintarControles() {
     cont.innerHTML = `<b>Opciones:</b>
       ${anim ? `<div class="ae-fila"><button class="ae-btn" data-c="prev" title="Frame anterior"><i class="fa-solid fa-backward-step"></i></button><button class="ae-btn ae-main" data-c="play"><i class="fa-solid ${ae.play ? "fa-pause" : "fa-play"}"></i> ${ae.play ? "Pausar" : "Reproducir"}</button><button class="ae-btn" data-c="next" title="Frame siguiente"><i class="fa-solid fa-forward-step"></i></button></div>
       <div class="ae-off-pose"><span>Offset de <b>${aeEsc(ae.anim)}</b></span><label>X <input type="number" id="ae-ox" value="${a ? (a.offsets || [0, 0])[0] : 0}"></label><label>Y <input type="number" id="ae-oy" value="${a ? (a.offsets || [0, 0])[1] : 0}"></label><button class="ae-btn" data-c="off0" title="Offset a 0"><i class="fa-solid fa-rotate-left"></i></button></div>
-      <button class="ae-btn ae-ancho ${ae.transp ? "on" : ""}" data-c="transp" title="Muestra el último frame del idle al 40% debajo de las otras poses"><i class="fa-solid fa-clone"></i> Transparencia ${ae.transp ? "(activada)" : ""}</button>` :
-      `<div class="ae-fila"><button class="ae-btn" data-c="sprev"><i class="fa-solid fa-chevron-left"></i></button><span class="ae-info">Sprite ${ae.spr + 1} / ${aeSpritesLiterales().length}</span><button class="ae-btn" data-c="snext"><i class="fa-solid fa-chevron-right"></i></button></div>`}
+      <button class="ae-btn ae-ancho ${ae.transp ? "on" : ""}" data-c="transp" title="Muestra el último frame del idle al 40% debajo de las otras poses"><i class="fa-solid fa-clone"></i> Transparencia ${ae.transp ? "(activada)" : ""}</button><div class="ae-off-pose ae-bf-ref" id="ae-bf-ref"><span><i class="fa-solid fa-person"></i> Transparencia de BF</span><input type="range" id="ae-bf-alpha" min="0" max="100" step="1" value="${ae.bfAlpha || 0}" style="flex:1;min-width:60px"><span class="ae-info" id="ae-bf-alpha-v" style="flex:none;min-width:38px">${ae.bfAlpha || 0}%</span></div>` :
+      `<div class="ae-fila"><button class="ae-btn" data-c="sprev"><i class="fa-solid fa-chevron-left"></i></button><span class="ae-info">Sprite ${ae.spr + 1} / ${aeSpritesLiterales().length}</span><button class="ae-btn" data-c="snext"><i class="fa-solid fa-chevron-right"></i></button></div><div class="ae-off-pose ae-bf-ref" id="ae-bf-ref"><span><i class="fa-solid fa-person"></i> Transparencia de BF</span><input type="range" id="ae-bf-alpha" min="0" max="100" step="1" value="${ae.bfAlpha || 0}" style="flex:1;min-width:60px"><span class="ae-info" id="ae-bf-alpha-v" style="flex:none;min-width:38px">${ae.bfAlpha || 0}%</span></div>`}
       <div class="ae-fila"><button class="ae-btn ${ae.flip ? "on" : ""}" data-c="flip" style="flex:1"><i class="fa-solid fa-left-right"></i> Flip X</button><button class="ae-btn" data-c="zmenos"><i class="fa-solid fa-magnifying-glass-minus"></i></button><span class="ae-info" id="ae-zoom" style="flex:none;min-width:44px">${Math.round(ae.zoom * 100)}%</span><button class="ae-btn" data-c="zmas"><i class="fa-solid fa-magnifying-glass-plus"></i></button><button class="ae-btn" data-c="centrar" title="Centrar (R)"><i class="fa-solid fa-expand"></i></button></div>`;
     cont.querySelectorAll("[data-c]").forEach((b) => b.onclick = () => {
         const o = b.dataset.c, a2 = aeAnimActual(), m = a2 ? a2.frames.length : 1, nl = aeSpritesLiterales().length || 1;
@@ -109,6 +118,14 @@ function aePintarControles() {
         if (o === "centrar") aeEncuadrar();
         aePintarControles();
     });
+    const bfA = document.getElementById("ae-bf-alpha");
+    if (bfA) {
+        bfA.oninput = () => { ae.bfAlpha = Math.max(0, Math.min(100, +bfA.value || 0)); const v = document.getElementById("ae-bf-alpha-v"); if (v) v.textContent = ae.bfAlpha + "%"; };
+        bfA.onpointerdown = (e) => e.stopPropagation();
+        if (ae.bfAlpha > 0 && !ae.bf && !ae._bfCargando && typeof stgCargarPersonaje === "function") {
+            ae._bfCargando = true; stgCargarPersonaje("bf").then((p) => { ae.bf = ae.bf || p; }).catch(() => {}).finally(() => { ae._bfCargando = false; });
+        }
+    }
     const ox = document.getElementById("ae-ox"), oy = document.getElementById("ae-oy");
     if (ox) [ox, oy].forEach((inp) => inp.oninput = () => { const a3 = aeAnimActual(); if (a3) a3.offsets = [+ox.value || 0, +oy.value || 0]; });
     if (ox) [ox, oy].forEach((inp) => inp.onchange = () => aePintarMini());
@@ -225,22 +242,72 @@ aeImpAplicar = async function () {
 // ---------- Archivos > Guardar .json (pide el nombre) ----------
 function aeGuardarJson() {
     if (!ae.pj) return aeToast("No hay personaje cargado.");
+    const calcRuta = (modo, nom) => {
+        const id = String(nom || "personaje").trim().replace(/\.json$/i, "").replace(/[\\/:*?"<>|]+/g, "-") || "personaje";
+        return modo === "preview5" ? ("gameplay/characters/" + id + "/" + id) : ("characters/" + id);
+    };
     let m = document.getElementById("ae-modal-json");
     if (!m) { m = document.createElement("div"); m.id = "ae-modal-json"; m.className = "ae-modal"; m.hidden = true;
-        m.innerHTML = `<div class="ae-modal-caja" style="width:min(420px,calc(100% - 24px))"><div class="ae-modal-head"><span><i class="fa-solid fa-floppy-disk"></i> Guardar .json</span><button class="ae-mini-min" data-j="no"><i class="fa-solid fa-xmark"></i></button></div>
-          <div class="ae-modal-body"><label class="ae-campo"><b>¿Cómo quieres que se llame el .json?</b><div class="ae-fila"><input type="text" id="ae-json-nombre" style="flex:1"><span>.json</span></div>
-          <small>Se guarda en formato <b>characters</b> de V-Slice (data/characters/), listo para tu mod de FNF.</small></label></div>
+        m.innerHTML = `<div class="ae-modal-caja" style="width:min(450px,calc(100% - 24px))"><div class="ae-modal-head"><span><i class="fa-solid fa-floppy-disk"></i> Guardar .json</span><button class="ae-mini-min" data-j="no"><i class="fa-solid fa-xmark"></i></button></div>
+          <div class="ae-modal-body">
+            <label class="ae-campo"><b>¿Cómo quieres que se llame el .json?</b><div class="ae-fila"><input type="text" id="ae-json-nombre" style="flex:1"><span>.json</span></div></label>
+            <label class="ae-campo" style="margin-top:10px"><b>AssetPath del personaje (ubicación)</b>
+              <select id="ae-json-fmt" style="width:100%;padding:7px;border-radius:7px;margin-top:4px">
+                <option value="preview5">Preview 5 — gameplay/characters/&lt;namepersonaje&gt;/&lt;personaje&gt;</option>
+                <option value="clasico">Anterior V0.8.7 — characters/&lt;personaje&gt;</option>
+              </select>
+            </label>
+            <label class="ae-campo" style="margin-top:8px"><b>AssetPath que se escribirá en el .json</b>
+              <input type="text" id="ae-json-assetpath" style="width:100%" placeholder="gameplay/characters/nombre/nombre">
+              <small id="ae-json-ayuda">Preview 5: coloca el .json y los sprites en <b>gameplay/characters/&lt;nombre&gt;/</b>.</small>
+            </label>
+          </div>
           <div class="ae-modal-pie"><button class="ae-btn" data-j="no">Cancelar</button><button class="ae-btn ae-main" data-j="si"><i class="fa-solid fa-download"></i> Guardar</button></div></div>`;
         document.getElementById("anim-editor").appendChild(m);
         m.querySelectorAll('[data-j="no"]').forEach((b) => b.onclick = () => { m.hidden = true; });
-        const go = () => { const n = document.getElementById("ae-json-nombre").value.trim().replace(/\.json$/i, "").replace(/[\\/:*?"<>|]+/g, "-");
+        const inpNom = document.getElementById("ae-json-nombre");
+        const selFmt = document.getElementById("ae-json-fmt");
+        const inpPath = document.getElementById("ae-json-assetpath");
+        const ayuda = document.getElementById("ae-json-ayuda");
+        const syncRuta = () => {
+            const modo = selFmt.value;
+            try { localStorage.setItem("gcd_ae_path_fmt", modo); } catch (e) {}
+            inpPath.value = calcRuta(modo, inpNom.value);
+            ayuda.innerHTML = modo === "preview5"
+                ? 'Preview 5: coloca el .json y los sprites en <b>gameplay/characters/&lt;nombre&gt;/</b>.'
+                : 'Clásico: coloca el .json en <b>data/characters/</b> y sprites en <b>images/characters/</b>.';
+        };
+        selFmt.onchange = syncRuta;
+        inpNom.oninput = syncRuta;
+        const go = () => {
+            const n = inpNom.value.trim().replace(/\.json$/i, "").replace(/[\\/:*?"<>|]+/g, "-");
             if (!n) return aeToast("Escribe un nombre para el .json."); m.hidden = true;
-            const j = aeJsonVSlice(); j.name = j.name || n;
+            const j = aeJsonVSlice();
+            j.name = j.name || n;
+            const ruta = inpPath.value.trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\.(png|xml|json)$/i, "");
+            if (ruta) {
+                j.assetPath = ruta;
+                const baseDir = ruta.includes("/") ? ruta.slice(0, ruta.lastIndexOf("/") + 1) : "";
+                if (Array.isArray(j.animations)) {
+                    j.animations.forEach((an) => {
+                        if (an && an.assetPath && baseDir) {
+                            const hoja = String(an.assetPath).split("/").pop();
+                            if (hoja) an.assetPath = baseDir + hoja;
+                        }
+                    });
+                }
+            }
             const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(j, null, 2)], { type: "application/json" })); a.download = n + ".json";
-            document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); aeToast("Guardado " + n + ".json (V-Slice characters)."); };
-        m.querySelector('[data-j="si"]').onclick = go; document.getElementById("ae-json-nombre").onkeydown = (e) => { if (e.key === "Enter") go(); };
+            document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+            aeToast("Guardado " + n + ".json (" + (selFmt.value === "preview5" ? "Preview 5" : "V-Slice clásico") + ").");
+        };
+        m.querySelector('[data-j="si"]').onclick = go; inpNom.onkeydown = (e) => { if (e.key === "Enter") go(); };
     }
-    document.getElementById("ae-json-nombre").value = (ae.pj.crudo ? ae.pj.crudo.nombre : ae.pj.nombre) || "personaje";
+    const defNom = (ae.pj.crudo ? ae.pj.crudo.nombre : ae.pj.nombre) || "personaje";
+    const defFmt = (() => { try { return localStorage.getItem("gcd_ae_path_fmt") || "preview5"; } catch (e) { return "preview5"; } })();
+    document.getElementById("ae-json-nombre").value = defNom;
+    document.getElementById("ae-json-fmt").value = defFmt;
+    document.getElementById("ae-json-assetpath").value = calcRuta(defFmt, defNom);
     m.hidden = false; setTimeout(() => document.getElementById("ae-json-nombre").select(), 0);
 }
 aeExportarJson = aeGuardarJson;

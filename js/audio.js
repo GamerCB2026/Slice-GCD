@@ -531,11 +531,18 @@ function centerTimeParaVisualizer(workspace, exactTime) {
  * Voces por lado, como antes de pg18. Inst solo si Vista > Instrumental está activo.
  * El canvas cubre únicamente el área visible (no toda la canción).
  */
+const _esApkWaveGCD = !!(typeof window !== "undefined" && window.GCDAndroid && !window.GCDDesktop);
 function actualizarWaveforms(exactTime = null, force = false) {
+    const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    const minMs = (typeof WAVE_PLAY_MIN_MS === "number" ? WAVE_PLAY_MIN_MS : 16);
+    if (!force && typeof isPlaying !== "undefined" && isPlaying && (now - _lastWaveDrawMs) < minMs) {
+        return;
+    }
     const canvas = document.getElementById("wave-canvas");
     const workspace = document.getElementById("scroll-workspace");
     if (!canvas || !currentChartData || !workspace) return;
-    if (workspace.clientHeight === 0) return;
+    const wsH = (typeof _getWsHeightGCD === "function") ? _getWsHeightGCD(workspace) : workspace.clientHeight;
+    if (wsH === 0) return;
 
     if (typeof pinCapasViewportGCD === "function") pinCapasViewportGCD(workspace);
     else canvas.style.top = (workspace.scrollTop || 0) + "px";
@@ -549,15 +556,10 @@ function actualizarWaveforms(exactTime = null, force = false) {
         }
         return;
     }
-
-    const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
-    if (!force && typeof isPlaying !== "undefined" && isPlaying && (now - _lastWaveDrawMs) < WAVE_PLAY_MIN_MS) {
-        return;
-    }
     _lastWaveDrawMs = now;
 
     const targetW = Math.max(1, Math.round(8 * alturaCelda * globalZoomFactor));
-    const targetH = Math.max(1, workspace.clientHeight);
+    const targetH = Math.max(1, wsH);
     if (canvas.width !== targetW || canvas.height !== targetH || _waveCanvasW !== targetW || _waveCanvasH !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;

@@ -433,6 +433,7 @@ function ceImportarCamara() {
 async function ceCargar(arch, op) {
     op = op || {};
     const meta = await ceJSON(arch.metadata), chart = await ceJSON(arch.chart);
+    ce.chartOriginal = JSON.parse(JSON.stringify(chart)); // chart completo (todas las dificultades, eventos y claves originales)
     ce.archivos = arch; ce.proyId = op.id || null; ce.nombre = op.nombre || meta.songName || "Cámara";
     ce.bpm = (meta.timeChanges && meta.timeChanges[0] && meta.timeChanges[0].bpm) || 100; ce.ids = (meta.playData && meta.playData.characters) || {};
     const difs = Object.keys(chart.notes || {}); ce.dif = op.dif && difs.includes(op.dif) ? op.dif : (difs.includes("normal") ? "normal" : difs[0]);
@@ -503,7 +504,7 @@ function ceCharGeo(k) {
     const e = ce.pj[k], d = e && e.d, pj = e && e.pj, pos = (ce.st && ce.st.pos[k]) || CE_STAGE[k];
     const S = (d && d.scale) || 1, b = pj ? pj.bounds : { minX: 0, minY: 0, maxX: 300, maxY: 420 };
     const w = (b.maxX - b.minX) * S, h = (b.maxY - b.minY) * S, go = (d && d.offsets) || [0, 0];
-    const x = pos[0] - w / 2 + go[0], y = pos[1] - h + go[1], co = (d && d.cameraOffsets) || [0, 0], so = (ce.st && ce.st.cam[k]) || CE_STAGE_CAM[k];
+    const x = pos[0] - w / 2 + go[0] * S, y = pos[1] - h + go[1] * S, co = (d && d.cameraOffsets) || [0, 0], so = (ce.st && ce.st.cam[k]) || CE_STAGE_CAM[k]; // V-Slice: globalOffsets * scale
     return { x, y, w, h, S, b, fx: x + w / 2 + co[0] + so[0], fy: y + h / 2 + co[1] + so[1] };
 }
 function ceFoco(v) { const c = +(v.char ?? 0), x = +v.x || 0, y = +v.y || 0;
@@ -970,19 +971,19 @@ async function ceDescargarComo() {
     if (nom == null) return;
     nom = String(nom).trim().replace(/\.json$/i, "").replace(/[\\/:*?"<>|]+/g, "_").replace(/^\.+/, "");
     if (!nom) return ceToast("Escribe un nombre para el archivo.");
-    let orig = null; try { orig = ce.archivos.chart ? await ceJSON(ce.archivos.chart) : null; } catch (e) { orig = null; }
+    let orig = ce.chartOriginal ? JSON.parse(JSON.stringify(ce.chartOriginal)) : null;
+    if (!orig) { try { orig = ce.archivos.chart ? await ceJSON(ce.archivos.chart) : null; } catch (e) { orig = null; } }
     const limpio = (e) => { const v = e.v && typeof e.v === "object" ? JSON.parse(JSON.stringify(e.v)) : e.v; return { t: Math.round((+e.t || 0) * 1000) / 1000, e: e.e, v }; };
     const camaras = ce.eventos.filter(ceEsCam).map(limpio);
     const otros = orig && Array.isArray(orig.events) ? orig.events.filter((e) => e && !/^(FocusCamera|ZoomCamera|SetCameraBop)$/.test(e.e)) : ce.eventos.filter((e) => !ceEsCam(e)).map((e) => { const x = limpio(e); if (x.v && typeof x.v === "object" && Object.keys(x.v).length === 1 && "valor" in x.v) x.v = x.v.valor; return x; });
     const eventos = otros.concat(camaras).sort((a, b) => a.t - b.t);
     const out = orig && typeof orig === "object" ? { ...orig } : { version: "2.0.0", scrollSpeed: { [ce.dif || "normal"]: ce.speed || 1 }, notes: { [ce.dif || "normal"]: ce.notas.map((n) => ({ t: n.t, d: n.d, ...(n.l ? { l: n.l } : {}) })) } };
     out.events = eventos;
-    out.generatedBy = "Chart Editor GCD · Camera Editor (V0.8.4)";
-    out.gcdCamera = { song: ce.nombre || "", songId: ce.songId || "", bpm: ce.bpm, difficulty: ce.dif || "", focusCamera: camaras.filter((e) => e.e === "FocusCamera").length, zoomCamera: camaras.filter((e) => e.e === "ZoomCamera").length, cameraBop: camaras.filter((e) => e.e === "SetCameraBop").length };
+    delete out.gcdCamera; // clave inventada: fuera del chart de FNF
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }), archivo = nom + ".json";
     if (typeof descargarBlobGCD === "function") descargarBlobGCD(blob, archivo);
     else { const u = URL.createObjectURL(blob), a = document.createElement("a"); a.href = u; a.download = archivo; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1500); }
-    ceToast(`${typeof gcdT === "function" ? gcdT("Descargado") : "Descargado"} ${archivo} · ${out.gcdCamera.focusCamera} Focus · ${out.gcdCamera.zoomCamera} Zoom · ${out.gcdCamera.cameraBop} Bop`);
+    ceToast(`${typeof gcdT === "function" ? gcdT("Descargado") : "Descargado"} ${archivo} · ${camaras.filter((e) => e.e === "FocusCamera").length} Focus · ${camaras.filter((e) => e.e === "ZoomCamera").length} Zoom · ${camaras.filter((e) => e.e === "SetCameraBop").length} Bop · ${Object.keys(out.notes || {}).length} dificultad(es)`);
 }
 
 // ---------- Init ----------

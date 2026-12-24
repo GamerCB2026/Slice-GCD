@@ -124,9 +124,26 @@ aeAbrir = async function (reg) {
     const carg = document.getElementById("ae-cargando"); carg.hidden = false; carg.textContent = "Cargando sprites…";
     try {
         if (reg && reg.crudo) ae.pj = await aeConstruirDesdeCrudo(reg.crudo);
-        else { if (!ae.bf) ae.bf = await stgCargarPersonaje("bf"); ae.pj = ae.bf; ae.pj.nombre = "bf"; }
+        else {
+            if (!ae.bf) ae.bf = await stgCargarPersonaje("bf");
+            const cloneAnims = {};
+            Object.entries(ae.bf.anims || {}).forEach(([k, a]) => {
+                cloneAnims[k] = Object.assign({}, a, {
+                    offsets: Array.isArray(a.offsets) ? a.offsets.slice() : [0, 0],
+                    frames: Array.isArray(a.frames) ? a.frames.slice() : a.frames
+                });
+            });
+            ae.pj = Object.assign({}, ae.bf, {
+                nombre: "bf",
+                anims: cloneAnims,
+                datos: ae.bf.datos ? JSON.parse(JSON.stringify(ae.bf.datos)) : ae.bf.datos,
+                camOff: Array.isArray(ae.bf.camOff) ? ae.bf.camOff.slice() : [0, 0]
+            });
+            ae.cam = { x: 0, y: 0 }; ae.pos = { x: 0, y: 0 }; ae.frame = 0; ae.play = true;
+        }
     } catch (e) { console.warn(e); carg.textContent = "No se pudieron cargar los sprites: " + (e.message || e); return; }
     carg.hidden = true;
+    if (!ae.bf && typeof stgCargarPersonaje === "function") stgCargarPersonaje("bf").then((p) => { ae.bf = ae.bf || p; }).catch(() => {});
     if (reg && reg.offsets) Object.entries(reg.offsets).forEach(([k, o]) => { if (ae.pj.anims[k]) ae.pj.anims[k].offsets = o; });
     if (!ae.pj.anims[ae.anim]) ae.anim = Object.keys(ae.pj.anims)[0];
     document.getElementById("ae-nombre").textContent = "Animation Editor · " + (reg ? reg.nombre : "BF");
@@ -161,7 +178,7 @@ async function aeClasificar(files) {
     for (const f of (typeof gcdPreferirPNG === "function" ? gcdPreferirPNG(files) : files)) {
         const ext = (f.name.split(".").pop() || "").toLowerCase();
         try {
-            if (["png", "astc", "ktx", "ktx2", "jpg", "jpeg", "webp"].includes(ext)) imgs.push({ f, base: aeBase(f.name), img: await aeCargarImg(f) });
+            if (["png", "astc", "ktx", "ktx2", "dds", "jpg", "jpeg", "webp"].includes(ext)) imgs.push({ f, base: aeBase(f.name), img: await aeCargarImg(f) });
             else if (ext === "xml") { const t = await aeLeerTexto(f); if (/<SubTexture/i.test(t)) xmls.push({ f, base: aeBase(f.name), t, atlas: leerAtlasSparrow(t) }); else { log.push(["mal", f.name + " — XML sin SubTexture (no es Sparrow), ignorado"]); continue; } }
             else if (ext === "json") {
                 let d; try { d = (typeof atlasParseJson === "function") ? atlasParseJson(await aeLeerTexto(f), f.name) : JSON.parse(await aeLeerTexto(f)); }

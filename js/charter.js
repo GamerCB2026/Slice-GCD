@@ -490,18 +490,29 @@ function restaurarDificultadesFaltantes() {
     if (añadidas.length && typeof mostrarToastGCD === "function") mostrarToastGCD(`Añadidas: ${añadidas.join(", ")}`);
 }
  
-function pinCapasViewportGCD(workspace) {
-    const ws = workspace || document.getElementById("scroll-workspace");
+const _esApkMovilGCD = !!(typeof window !== "undefined" && window.GCDAndroid && !window.GCDDesktop);
+if (_esApkMovilGCD && typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.classList.add("gcd-apk-movil");
+}
+let _waveCanvasCacheGCD = null, _laneFillsCacheGCD = null, _lastPinScrollGCD = -1;
+function pinCapasViewportGCD(workspace, scrollOverride) {
+    const ws = workspace || (typeof _getWsGCD === "function" ? _getWsGCD() : document.getElementById("scroll-workspace"));
     if (!ws) return;
-    const top = (ws.scrollTop || 0) + "px";
-    const canvas = document.getElementById("wave-canvas");
+    const playingNow = typeof isPlaying !== "undefined" && !!isPlaying;
+    const scroll = (typeof scrollOverride === "number")
+        ? scrollOverride
+        : ((_esApkMovilGCD && playingNow && typeof scrollLogicoGCD === "function") ? scrollLogicoGCD() : (ws.scrollTop || 0));
+    _lastPinScrollGCD = scroll;
+    const top = scroll + "px";
+    if (!_waveCanvasCacheGCD || !_waveCanvasCacheGCD.isConnected) _waveCanvasCacheGCD = document.getElementById("wave-canvas");
+    const canvas = _waveCanvasCacheGCD;
     if (canvas && canvas.style.top !== top) canvas.style.top = top;
-    const fills = document.getElementById("lane-fills");
+    if (!_laneFillsCacheGCD || !_laneFillsCacheGCD.isConnected) _laneFillsCacheGCD = document.getElementById("lane-fills");
+    const fills = _laneFillsCacheGCD;
     if (fills && typeof currentChartData !== "undefined" && currentChartData) {
         const filasGuia = (typeof FILAS_GUIA_INICIO_GCD === "number") ? FILAS_GUIA_INICIO_GCD : 2;
         const z = (typeof globalZoomFactor === "number" && globalZoomFactor > 0) ? globalZoomFactor : 1;
-        const H = ws.clientHeight;
-        const scroll = (typeof scrollLogicoGCD === "function") ? scrollLogicoGCD() : (ws.scrollTop || 0);
+        const H = (typeof _getWsHeightGCD === "function") ? _getWsHeightGCD(ws) : ws.clientHeight;
         const scaled = (currentChartData.totalRows + filasGuia) * alturaCelda * z;
         const gridYTop = (H / 2 - filasGuia * alturaCelda * z) - scroll;
         const y0 = Math.max(0, gridYTop);
@@ -587,13 +598,33 @@ function yStartVentanaActualGCD() {
 // bloque de la grilla debe moverse con el scroll/tiempo, no quedarse fijo
 // entre cambios de f0/f1. scroll-inner está anclado al viewport, así que
 // restamos el scroll lógico al top.
+let _wsCacheGCD = null, _grillaCacheGCD = null, _wsHeightCacheGCD = 0, _hitPCacheGCD = null, _hitECacheGCD = null;
+function _getWsGCD(ws) {
+    if (ws) { _wsCacheGCD = ws; return ws; }
+    if (!_wsCacheGCD || !_wsCacheGCD.isConnected) _wsCacheGCD = document.getElementById("scroll-workspace");
+    return _wsCacheGCD;
+}
+function _getGrillaGCD() {
+    if (!_grillaCacheGCD || !_grillaCacheGCD.isConnected) _grillaCacheGCD = document.getElementById("grilla-dinamica-container");
+    return _grillaCacheGCD;
+}
+function _getWsHeightGCD(ws) {
+    if (!ws) return 0;
+    if (!_wsHeightCacheGCD || !(typeof isPlaying !== "undefined" && isPlaying)) {
+        const h = ws.clientHeight;
+        if (h > 0) _wsHeightCacheGCD = h;
+    }
+    return _wsHeightCacheGCD || ws.clientHeight;
+}
+window.addEventListener("resize", () => { _wsHeightCacheGCD = 0; });
+
 function aplicarOffsetScrollGrillaGCD(workspace) {
-    const ws = workspace || document.getElementById("scroll-workspace");
-    const grilla = document.getElementById("grilla-dinamica-container");
-    if (!ws || !grilla || ws.clientHeight === 0) return;
+    const ws = _getWsGCD(workspace);
+    const grilla = _getGrillaGCD();
+    const H = _getWsHeightGCD(ws);
+    if (!ws || !grilla || H === 0) return;
     const z = (typeof globalZoomFactor === "number" && globalZoomFactor > 0) ? globalZoomFactor : 1;
     const filasGuia = (typeof FILAS_GUIA_INICIO_GCD === "number") ? FILAS_GUIA_INICIO_GCD : 2;
-    const H = ws.clientHeight;
     const baseTop = H / 2 - filasGuia * alturaCelda * z;
     const yStart = yStartVentanaActualGCD();
     // El scroll nativo de #scroll-workspace mueve la grilla (pg17).
@@ -609,11 +640,11 @@ function aplicarOffsetScrollGrillaGCD(workspace) {
 
 function peekFilasVentanaGCD() {
     if (!currentChartData) return null;
-    const workspace = document.getElementById("scroll-workspace");
-    if (!workspace || !workspace.clientHeight) return null;
+    const workspace = _getWsGCD();
+    const H = _getWsHeightGCD(workspace);
+    if (!workspace || !H) return null;
     const z = (typeof globalZoomFactor === "number" && globalZoomFactor > 0) ? globalZoomFactor : 1;
     const filasGuia = (typeof FILAS_GUIA_INICIO_GCD === "number") ? FILAS_GUIA_INICIO_GCD : 2;
-    const H = workspace.clientHeight;
     const scroll = (typeof scrollLogicoGCD === "function") ? scrollLogicoGCD() : (workspace.scrollTop || 0);
     const gridTop = H / 2 - filasGuia * alturaCelda * z;
     const y0 = (scroll - gridTop) / z;
@@ -628,8 +659,11 @@ function programarVentanaGrillaGCD() {
     // Siempre aplicar el offset continuo este frame; el reciclo de filas puede esperar al rAF.
     pinCapasViewportGCD();
     const peek = peekFilasVentanaGCD();
-    if (peek && peek[0] === _gridWinGCD.f0 && peek[1] === _gridWinGCD.f1 && _gridWinGCD.filas === (currentChartData && currentChartData.totalRows)) {
-        return;
+    if (peek && _gridWinGCD.filas === (currentChartData && currentChartData.totalRows)) {
+        const margen = (typeof isPlaying !== "undefined" && isPlaying) ? (_esApkMovilGCD ? 14 : 6) : 0;
+        if (Math.abs(peek[0] - _gridWinGCD.f0) <= margen && Math.abs(peek[1] - _gridWinGCD.f1) <= margen) {
+            return;
+        }
     }
     if (_gridWinRafGCD) return;
     _gridWinRafGCD = requestAnimationFrame(() => {
@@ -1218,6 +1252,9 @@ function syncPlayPauseButtons(playing) {
         btnMobile.classList.toggle("playing", !!playing);
     }
     // pg27: la música de la interfaz se pausa al reproducir el chart y vuelve al pausar.
+    if (_esApkMovilGCD && document.documentElement) {
+        document.documentElement.classList.toggle("gcd-apk-playing", !!playing);
+    }
     if (typeof window.gcdMusicaFondoAlReproducir === "function") {
         try { window.gcdMusicaFondoAlReproducir(!!playing); } catch (e) { }
     }
@@ -1315,8 +1352,10 @@ function actualizarPlaybackFiel() {
         if (typeof sincronizarVocesAlMaster === 'function') sincronizarVocesAlMaster(tiempoActual);
         reposicionarScroll(false);
         if (lastHitTime >= 0 && currentChartData) {
-            const hitPEl = document.getElementById("hit-player");
-            const hitEEl = document.getElementById("hit-enemy");
+            if (!_hitPCacheGCD || !_hitPCacheGCD.isConnected) _hitPCacheGCD = document.getElementById("hit-player");
+            if (!_hitECacheGCD || !_hitECacheGCD.isConnected) _hitECacheGCD = document.getElementById("hit-enemy");
+            const hitPEl = _hitPCacheGCD;
+            const hitEEl = _hitECacheGCD;
             const wantP = hitPEl && hitPEl.checked;
             const wantE = hitEEl && hitEEl.checked;
             if (wantP || wantE) {
@@ -1402,7 +1441,7 @@ function manejarScrollManual() {
 let _lastTimeUiMs = 0;
 function actualizarContadorDeTiempo(tiempo, force) {
     const ahoraUi = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
-    if (!force && (ahoraUi - _lastTimeUiMs) < 100) return;
+    if (!force && (ahoraUi - _lastTimeUiMs) < (_esApkMovilGCD ? 150 : 100)) return;
     _lastTimeUiMs = ahoraUi;
     let mins = Math.floor(tiempo / 60);
     let secs = Math.floor(tiempo % 60);

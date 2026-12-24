@@ -688,3 +688,7 @@ html.gcd-apk #tab-descargas, html.gcd-apk #panel-descargas .dl-card-apk, html.gc
   .gcd-logo-ced { width: min(86vw, 460px); }
   .gcd-menu-logo-img { width: min(40vw, 170px); }
 }
+
+/* sx21: pantalla de título con SliceGCD-opt.png (1100x629) y SHXST-opt.png (1100x371). Mismo ancho que antes. */
+.gcd-logo-img { aspect-ratio: 1100 / 629; object-fit: contain; object-position: 50% 50%; }
+.gcd-logo-ced { aspect-ratio: 1100 / 371; object-fit: contain; object-position: 50% 50%; max-height: 22vh; }

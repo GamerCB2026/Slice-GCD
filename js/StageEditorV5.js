@@ -29,11 +29,13 @@ const stgEsTexto = (n) => /\.(xml|txt|json)$/i.test(n);
 
 // ---------------- Datos del stage (StageData) ----------------
 function stgNormalizarProp(p) {
-    return Object.assign({ name: "Sin nombre", assetPath: "#FFFFFF", position: [0, 0], zIndex: 0, isPixel: false, scale: [1, 1], alpha: 1,
+    const out = Object.assign({ name: "Sin nombre", assetPath: "#FFFFFF", position: [0, 0], zIndex: 0, isPixel: false, scale: [1, 1], alpha: 1,
         danceEvery: 0, scroll: [1, 1], animations: [], startingAnimation: null, animType: "sparrow", flipX: false, flipY: false,
         angle: 0, blend: "", color: "#FFFFFF" }, p, {
         scale: Array.isArray(p.scale) ? p.scale.slice() : [p.scale ?? 1, p.scale ?? 1], position: (p.position || [0, 0]).slice(), scroll: (p.scroll || [1, 1]).slice()
     });
+    stgFijarClaves(out);
+    return out;
 }
 function stgNormalizarPj(c, id) {
     const base = STG_MAINSTAGE.characters[id];
@@ -54,20 +56,47 @@ function stgFormatStageId(name) {
     return n.length ? n : "unnamed";
 }
 
+
+// ---------------- Imagen fija del objeto (_srcKey / _xmlKey, nunca se exportan) ----------------
+function stgTieneArchivo(k, exts) { const f = (stg.stage && stg.stage.files) || {}; return !!k && exts.some((e) => f[k + e] != null); }
+function stgFijarClaves(p) {
+    if (!p) return p;
+    const ap = String(p.assetPath || "");
+    if (!p._srcKey && ap && !ap.startsWith("#") && stgTieneArchivo(ap, [".png"])) p._srcKey = ap;
+    if (!p._xmlKey && ap && !ap.startsWith("#") && stgTieneArchivo(ap, [".xml", ".txt"])) p._xmlKey = ap;
+    return p;
+}
+function stgClaveLibre(nombre) {
+    const f = (stg.stage && stg.stage.files) || {};
+    let k = nombre || "imagen", n = 2;
+    const usado = (x) => [".png", ".xml", ".txt"].some((e) => f[x + e] != null);
+    while (usado(k)) k = (nombre || "imagen") + "_" + (n++);
+    return k;
+}
+function stgNombreImagenFija(pr) {
+    stgFijarClaves(pr);
+    const k = (pr._srcKey && stgTieneArchivo(pr._srcKey, [".png"])) ? pr._srcKey : (pr._xmlKey && stgTieneArchivo(pr._xmlKey, [".xml", ".txt"])) ? pr._xmlKey : "";
+    return k ? String(k).split("/").pop() : "(sin imagen)";
+}
 // ---------------- Archivos del stage (allFiles) ----------------
 function stgArchivosDe(assetPath) {
     const f = stg.stage.files || {};
     return Object.keys(f).filter((n) => n.replace(/\.[^./]+$/, "") === assetPath);
 }
 function stgRuntime(pr) {
-    if (!pr.assetPath || pr.assetPath.startsWith("#")) return null;
+    stgFijarClaves(pr);
     const files = stg.stage.files || {};
-    const png = files[pr.assetPath + ".png"];
-    const frameTxt = files[pr.assetPath + (pr.animType === "packer" ? ".txt" : ".xml")] || files[pr.assetPath + ".xml"] || files[pr.assetPath + ".txt"] || null;
-    const clave = pr.assetPath + "|" + (png ? png.length : 0) + "|" + (frameTxt ? frameTxt.length : 0) + "|" + pr.animType;
-    let r = stg.rt[pr.assetPath];
+    const ap = String(pr.assetPath || "");
+    const imgKey = [pr._srcKey, ap].find((k) => k && !k.startsWith("#") && files[k + ".png"] != null) || null;
+    const xmlKey = [pr._xmlKey, pr._srcKey, ap].find((k) => k && !k.startsWith("#") && (files[k + ".xml"] != null || files[k + ".txt"] != null)) || null;
+    if (!imgKey && !xmlKey) return null;
+    const png = imgKey ? files[imgKey + ".png"] : null;
+    const frameTxt = xmlKey ? (files[xmlKey + (pr.animType === "packer" ? ".txt" : ".xml")] || files[xmlKey + ".xml"] || files[xmlKey + ".txt"] || null) : null;
+    const srcKey = (imgKey || "") + "@" + (xmlKey || "");
+    const clave = srcKey + "|" + (png ? png.length : 0) + "|" + (frameTxt ? frameTxt.length : 0) + "|" + pr.animType;
+    let r = stg.rt[srcKey];
     if (r && r.clave === clave) return r;
-    r = stg.rt[pr.assetPath] = { clave, img: null, frames: null, tintes: {} };
+    r = stg.rt[srcKey] = { clave, img: null, frames: null, tintes: {} };
     if (png) { r.img = new Image(); r.img.src = png; }
     if (frameTxt) {
         try { r.frames = /<\s*TextureAtlas/i.test(frameTxt) ? stgParsearSparrow(frameTxt) : stgParsearPacker(frameTxt); }
@@ -188,34 +217,132 @@ async function importarArchivoFNFS(input) {
     const f = input.files && input.files[0];
     if (!f) return;
     try {
-        const { data, files } = await stgLeerFNFS(f, f.name);
+        let data, files;
+        if (/\.json$/i.test(f.name || "")) {
+            const texto = await f.text();
+            data = typeof stgConvertirPorContenido === "function" ? stgConvertirPorContenido(texto, f.name) : JSON.parse(texto.replace(/^\uFEFF/, ""));
+            files = {};
+        } else {
+            const r = await stgLeerFNFS(f, f.name);
+            data = r.data; files = r.files;
+        }
         cerrarModalNuevoStage();
         await abrirStageEditorCon({ id: "stg_" + Date.now(), data, files });
         stgAutoguardar("import");
         stgToast(`Stage importado: ${data.name}`);
     } catch (e) { console.warn(e); stgToast("No se pudo importar: " + e.message); }
 }
+
+// Sanitizador estricto de StageData para FNF V-Slice (StageData.hx / json2object):
+// evita errores "Unable to load stage <id>, is its data corrupted?." en el juego.
+function stgNumF(v, def) { const n = Number(v); return Number.isFinite(n) ? n : def; }
+function stgIntF(v, def) { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : def; }
+function stgParF(a, d0, d1) {
+    if (Array.isArray(a)) return [stgNumF(a[0], d0), stgNumF(a[1], d1)];
+    const n = stgNumF(a, d0); return [n, n];
+}
+function stgSanitizarAnimVSlice(a) {
+    const o = {
+        name: String(a && a.name || "idle"),
+        prefix: String(a && a.prefix || ""),
+        offsets: Array.isArray(a && a.offsets) ? [stgIntF(a.offsets[0], 0), stgIntF(a.offsets[1], 0)] : [0, 0],
+        looped: !!(a && a.looped),
+        flipX: !!(a && a.flipX),
+        flipY: !!(a && a.flipY),
+        frameRate: Math.max(1, stgIntF(a && a.frameRate, 24)),
+        frameIndices: Array.isArray(a && a.frameIndices) ? a.frameIndices.map((x) => stgIntF(x, 0)) : []
+    };
+    if (a && a.assetPath) o.assetPath = String(a.assetPath).replace(/\.(png|xml|txt)$/i, "");
+    return o;
+}
+function stgSanitizarStageVSlice(d) {
+    const ver = (typeof d.version === "string" && /^1\.0\.\d+$/.test(d.version.trim())) ? d.version.trim() : "1.0.1";
+    const end = {
+        version: ver,
+        name: String(d.name || "Unnamed"),
+        cameraZoom: Math.max(0.05, stgNumF(d.cameraZoom, 1)),
+        directory: String(d.directory || "shared"),
+        props: [],
+        characters: {}
+    };
+    (d.props || []).forEach((p, idx) => {
+        const rawPath = String(p && p.assetPath != null ? p.assetPath : "#FFFFFF").trim();
+        const isColor = rawPath.startsWith("#");
+        const cleanPath = isColor ? (/^#[0-9a-f]{6}$/i.test(rawPath) ? rawPath.toUpperCase() : "#FFFFFF") : rawPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").replace(/\.(png|xml|txt)$/i, "");
+        const rawColor = String(p && p.color || "#FFFFFF").trim();
+        const cleanColor = isColor ? "#FFFFFF" : (/^#[0-9a-f]{6}$/i.test(rawColor) ? rawColor.toUpperCase() : "#FFFFFF");
+        const animType = ["sparrow", "packer", "animateatlas"].includes(p && p.animType) ? p.animType : "sparrow";
+        const anims = Array.isArray(p && p.animations) ? p.animations.filter(Boolean).map(stgSanitizarAnimVSlice) : [];
+        const rawBlend = String(p && p.blend || "").trim();
+        const o = {
+            name: String(p && p.name || ("prop" + idx)),
+            assetPath: cleanPath,
+            position: stgParF(p && p.position, 0, 0),
+            zIndex: stgIntF(p && p.zIndex, 0),
+            isPixel: !!(p && p.isPixel),
+            scale: stgParF(p && p.scale, 1, 1),
+            alpha: Math.max(0, Math.min(1, stgNumF(p && p.alpha, 1))),
+            danceEvery: Math.max(0, stgNumF(p && p.danceEvery, 0)),
+            scroll: stgParF(p && p.scroll, 1, 1),
+            animations: anims,
+            animType: animType,
+            flipX: !!(p && p.flipX),
+            flipY: !!(p && p.flipY),
+            angle: stgNumF(p && p.angle, 0),
+            blend: rawBlend === "NONE" ? "" : rawBlend,
+            color: cleanColor
+        };
+        if (p && p.startingAnimation && typeof p.startingAnimation === "string" && p.startingAnimation.trim()) {
+            o.startingAnimation = p.startingAnimation.trim();
+        }
+        if (p && p.atlasSettings && typeof p.atlasSettings === "object") o.atlasSettings = p.atlasSettings;
+        end.props.push(o);
+    });
+    const baseChars = (typeof STG_MAINSTAGE !== "undefined" && STG_MAINSTAGE.characters) || {
+        bf: { zIndex: 300, position: [989.5, 885], cameraOffsets: [-100, -100] },
+        dad: { zIndex: 200, position: [335, 885], cameraOffsets: [150, -100] },
+        gf: { zIndex: 100, position: [751.5, 787], cameraOffsets: [0, 0] }
+    };
+    ["bf", "dad", "gf"].forEach((k) => {
+        const c = (d.characters && d.characters[k]) || baseChars[k] || {};
+        const bc = baseChars[k] || { zIndex: 0, position: [0, 0], cameraOffsets: [0, 0] };
+        const rawScale = Array.isArray(c.scale) ? c.scale[0] : c.scale;
+        end.characters[k] = {
+            zIndex: stgIntF(c.zIndex, bc.zIndex || 0),
+            position: stgParF(c.position, bc.position[0], bc.position[1]),
+            scale: Math.max(0.05, stgNumF(rawScale, 1)),
+            cameraOffsets: stgParF(c.cameraOffsets, bc.cameraOffsets[0], bc.cameraOffsets[1]),
+            scroll: stgParF(c.scroll, 1, 1),
+            alpha: Math.max(0, Math.min(1, stgNumF(c.alpha, 1))),
+            angle: stgNumF(c.angle, 0)
+        };
+    });
+    return end;
+}
 // StageDataHandler.packShitToZip
 async function stgEmpaquetarFNFS() {
     const d = stg.stage.data;
-    const end = { version: d.version || "1.0.0", name: d.name, cameraZoom: d.cameraZoom, directory: d.directory, props: [], characters: {} };
-    const usados = new Set();
-    d.props.forEach((p) => {
-        const color = p.assetPath.startsWith("#");
-        const o = { name: p.name, assetPath: p.assetPath, position: p.position.slice(), zIndex: p.zIndex, isPixel: !!p.isPixel, scale: p.scale.slice(),
-            alpha: p.alpha, danceEvery: p.danceEvery, scroll: p.scroll.slice(), animations: stgClon(p.animations || []), startingAnimation: p.startingAnimation,
-            animType: p.animType, flipX: !!p.flipX, flipY: !!p.flipY, angle: p.angle, blend: p.blend || "", color: color ? "#FFFFFF" : (p.color || "#FFFFFF") };
-        if (p.atlasSettings) o.atlasSettings = p.atlasSettings;
-        end.props.push(o);
-        stgArchivosDe(p.assetPath).forEach((n) => usados.add(n));
-    });
-    ["bf", "dad", "gf"].forEach((k) => { end.characters[k] = stgClon(d.characters[k]); });
+    const end = stgSanitizarStageVSlice(d);
     const zip = new JSZip(), files = stg.stage.files || {};
-    for (const n of usados) {
-        const v = files[n];
-        if (v.startsWith("data:")) zip.file(n, v.split(",")[1], { base64: true });
-        else zip.file(n, v);
-    }
+    const escritos = new Set();
+    (d.props || []).forEach((origP, idx) => {
+        const expP = end.props[idx];
+        if (!expP || expP.assetPath.startsWith("#")) return;
+        stgFijarClaves(origP);
+        const pngSrc = [origP._srcKey, origP.assetPath].map((k) => k && files[k + ".png"] != null ? k + ".png" : null).find(Boolean);
+        const frSrc = [origP._xmlKey, origP._srcKey, origP.assetPath].flatMap((k) => k ? [k + ".xml", k + ".txt"] : []).find((n) => files[n] != null);
+        [pngSrc, frSrc].filter(Boolean).forEach((n) => {
+            const v = files[n];
+            if (!v) return;
+            const extMatch = n.match(/\.[^./]+$/);
+            const ext = extMatch ? extMatch[0] : "";
+            const dest = expP.assetPath + ext;
+            if (escritos.has(dest)) return;
+            escritos.add(dest);
+            if (v.startsWith("data:")) zip.file(dest, v.split(",")[1], { base64: true });
+            else zip.file(dest, v);
+        });
+    });
     zip.file(stgFormatStageId(end.name) + ".json", JSON.stringify(end, null, 2));
     return zip.generateAsync({ type: "blob", compression: "STORE" });
 }
@@ -228,7 +355,7 @@ async function stgGuardarStage(como) {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob); a.download = nombre;
         document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
         stg.ultimoGuardado = true;
         stgAutoguardar("manual");
         stgToast("Stage guardado: " + nombre);
@@ -302,8 +429,8 @@ function stgTinte(r, color) {
 function stgCajaProp(pr, t) {
     const sc = pr.scale, scrollX = stg.cam.x - 640, scrollY = stg.cam.y - 360, sf = pr.scroll;
     const x = pr.position[0] + scrollX * (1 - sf[0]), y = pr.position[1] + scrollY * (1 - sf[1]);
-    if (pr.assetPath.startsWith("#")) return { x, y, w: Math.abs(sc[0]), h: Math.abs(sc[1]), color: pr.assetPath };
     const r = stgRuntime(pr);
+    if (String(pr.assetPath).startsWith("#") && !(r && r.img)) return { x, y, w: Math.abs(sc[0]), h: Math.abs(sc[1]), color: pr.assetPath };
     if (!r || !r.img || !r.img.complete || !r.img.naturalWidth) return { x, y, w: 0, h: 0, r };
     const fr = stgFrameProp(pr, r, t);
     const fw = fr ? fr.fw : r.img.naturalWidth, fh = fr ? fr.fh : r.img.naturalHeight;
@@ -456,7 +583,9 @@ function stgActualizarBarra() {
     $("stg-zoom").textContent = `Zoom ${stg.cam.zoom.toFixed(2)}x`;
     $("stg-nombre").textContent = stg.stage.data.name || "Stage";
 }
-function stgRefrescarTodo() { stgActualizarBarra(); stgSyncMenus(); stgPintarVentanas(); stgMarcarSucio(); stgPedirFrame(); }
+let _stgWinTimer = 0;
+function stgPintarVentanasSuave() { if (_stgWinTimer) return; _stgWinTimer = setTimeout(() => { _stgWinTimer = 0; stgPintarVentanas(); }, 90); }
+function stgRefrescarTodo() { stgActualizarBarra(); stgSyncMenus(); stgPintarVentanasSuave(); stgMarcarSucio(); stgPedirFrame(); }
 function stgZoomEn(px, py, factor) {
     const [wx, wy] = stgPantallaAMundo(px, py);
     stg.cam.zoom = Math.min(6, Math.max(0.11, stg.cam.zoom * factor));
@@ -531,7 +660,7 @@ function stgDlgBuscar() {
     inp.oninput = pintar; pintar();
 }
 function stgDlgAbout() {
-    stgDialogo("Acerca de", `<p><b>Stage Editor</b> · FNF Chart Editor GCD V0.8.4</p><p>Basado en el Stage Editor de Friday Night Funkin' V-Slice (StageEditorState). Formato .fnfs compatible.</p>`);
+    stgDialogo("Acerca de", `<p><b>Stage Editor</b> · Slice GCD V0.9.0 B2</p><p>Basado en el Stage Editor de Friday Night Funkin' V-Slice (StageEditorState). Formato .fnfs compatible.</p>`);
 }
 function stgDlgGuia() {
     stgDialogo("Guía de uso", `<div class="stg-guia">
@@ -611,7 +740,7 @@ function stgCampos(cont, campos) {
     const g = document.createElement("div"); g.className = "stg-campos";
     campos.forEach((c) => {
         if (c.sec) { const s = document.createElement("div"); s.className = "stg-seccion"; s.textContent = c.sec; g.appendChild(s); return; }
-        const lab = document.createElement("label"); lab.className = c.tipo === "chk" ? "stg-chk" : "";
+        const lab = document.createElement("label"); lab.className = c.tipo === "chk" ? "stg-chk" : ""; if (c.ancho) lab.style.gridColumn = "1 / -1";
         const span = document.createElement("span"); span.textContent = c.l;
         let inp;
         if (c.tipo === "sel") { inp = document.createElement("select"); c.ops.forEach((o) => { const op = document.createElement("option"); op.value = o; op.textContent = STG_BLEND_ES[o || "NONE"] || o; inp.appendChild(op); }); inp.value = c.v ?? ""; }
@@ -683,16 +812,21 @@ function stgPintarVentana(w) {
     }
     if (w === "graphic") {
         const r = stgRuntime(pr), prev = document.createElement("div"); prev.className = "stg-preview";
-        if (pr.assetPath.startsWith("#")) prev.style.background = pr.assetPath; else if (r && r.img) prev.appendChild(r.img.cloneNode());
+        if (r && r.img) prev.appendChild(r.img.cloneNode()); else if (String(pr.assetPath).startsWith("#")) prev.style.background = pr.assetPath;
         body.appendChild(prev);
         stgCampos(body, [
-            { l: "Ruta del asset / #color", tipo: "txt", v: pr.assetPath, set: (v) => { pr.assetPath = v || "#FFFFFF"; } },
+            { l: "Nombre de la imagen (fijo)", tipo: "txt", v: stgNombreImagenFija(pr), dis: true, ancho: true, set: () => {} },
+            { l: "AssetPath (ej: namestage/objeto)", tipo: "txt", v: pr.assetPath, ancho: true, set: (v) => {
+                let limpio = String(v || "").trim().replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+                if (!limpio.startsWith("#")) limpio = limpio.replace(/\.(png|xml|txt)$/i, "");
+                pr.assetPath = limpio || pr._srcKey || "#FFFFFF";
+            } },
             { l: "Tipo de animación", tipo: "sel", ops: ["sparrow", "packer"], v: pr.animType, set: (v) => { pr.animType = v; } }]);
         const btns = document.createElement("div"); btns.className = "stg-btns"; body.appendChild(btns);
         stgBoton(btns, "Cargar imagen", () => stgCargarGrafico(pr, false), true);
         stgBoton(btns, "Cargar desde internet", () => stgCargarDeURL(pr));
         stgBoton(btns, "Cargar frames (.xml/.txt)", () => stgCargarGrafico(pr, true));
-        stgBoton(btns, "Reiniciar", () => { stgAccion(); pr.assetPath = "#FFFFFF"; pr.scale = [100, 100]; pr.animations = []; stgRefrescarTodo(); });
+        stgBoton(btns, "Reiniciar", () => { stgAccion(); pr.assetPath = "#FFFFFF"; delete pr._srcKey; delete pr._xmlKey; pr.scale = [100, 100]; pr.animations = []; stgRefrescarTodo(); });
         const s = document.createElement("p"); s.className = "stg-sub"; s.textContent = r && r.frames ? `${r.frames.length} frames cargados` : "Sin frames (imagen estática)"; body.appendChild(s);
         return;
     }
@@ -731,11 +865,32 @@ function stgElegirArchivo(accept) {
 const stgLeerComo = (f, modo) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); modo === "texto" ? r.readAsText(f) : r.readAsDataURL(f); });
 async function stgCargarGrafico(pr, frames) {
     const f = await stgElegirArchivo(frames ? ".xml,.txt" : "image/png,.png"); if (!f) return;
-    const base = pr.assetPath.startsWith("#") ? f.name.replace(/\.[^.]+$/, "") : pr.assetPath;
+    const url = frames ? null : await stgLeerComo(f);
+    const txt = frames ? await stgLeerComo(f, "texto") : null;
+    stgGuardarGraficoCargado(pr, frames, f.name, url, txt, /\.txt$/i.test(f.name));
+}
+function stgGuardarGraficoCargado(pr, frames, nombreArchivo, url, txt, esTxt) {
+    const nombreBase = String(nombreArchivo || "imagen").replace(/\.[^.]+$/, "");
+    stgFijarClaves(pr);
+    const antes = String(pr.assetPath || "");
+    const eraColor = !antes || antes.startsWith("#");
     stgAccion();
-    if (frames) { const txt = await stgLeerComo(f, "texto"); const ext = /\.txt$/i.test(f.name) ? ".txt" : ".xml"; pr.animType = ext === ".txt" ? "packer" : "sparrow"; stg.stage.files[base + ext] = txt; }
-    else { stg.stage.files[base + ".png"] = await stgLeerComo(f); if (pr.assetPath.startsWith("#")) pr.scale = [1, 1]; }
-    pr.assetPath = base; stgRefrescarTodo();
+    if (frames) {
+        const tieneImg = pr._srcKey && stgTieneArchivo(pr._srcKey, [".png"]);
+        const clave = tieneImg ? pr._srcKey : (pr._xmlKey && stgTieneArchivo(pr._xmlKey, [".xml", ".txt"]) ? pr._xmlKey : stgClaveLibre(nombreBase));
+        const ext = esTxt ? ".txt" : ".xml";
+        pr.animType = esTxt ? "packer" : "sparrow";
+        delete stg.stage.files[clave + (esTxt ? ".xml" : ".txt")];
+        stg.stage.files[clave + ext] = txt;
+        pr._xmlKey = clave;
+    } else {
+        const clave = (pr._srcKey && !stg.stage.data.props.some((q) => q !== pr && q._srcKey === pr._srcKey)) ? pr._srcKey : stgClaveLibre(nombreBase);
+        stg.stage.files[clave + ".png"] = url;
+        pr._srcKey = clave;
+        if (eraColor) { pr.scale = [1, 1]; pr.assetPath = nombreBase; }
+    }
+    stg.rt = {};
+    stgRefrescarTodo();
 }
 async function stgCargarDeURL(pr) {
     const url = await gcdPedirTexto("URL de la imagen (.png):", "", "Cargar desde internet"); if (!url) return;
@@ -743,7 +898,7 @@ async function stgCargarDeURL(pr) {
         const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status);
         const data = await stgLeerComo(await r.blob());
         const base = (url.split("/").pop() || "image").replace(/\?.*$/, "").replace(/\.[^.]+$/, "") || "image";
-        stgAccion(); stg.stage.files[base + ".png"] = data; pr.assetPath = base; pr.scale = [1, 1]; stgRefrescarTodo();
+        stgGuardarGraficoCargado(pr, false, base, data, null, false);
     } catch (e) { stgToast("No se pudo descargar (el sitio debe permitir CORS): " + e.message); }
 }
 

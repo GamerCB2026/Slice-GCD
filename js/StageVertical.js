@@ -71,7 +71,7 @@ function stgVmPintar() {
         const c = stgCanvas(), z = (f) => () => { stgZoomEn(c.width / 2, c.height / 2, f); stgVmPintar(); };
         add(stgVmGrupo("Zoom: " + stg.cam.zoom.toFixed(2) + "x", [stgVmBtn("fa-magnifying-glass-minus", "Alejar", z(1 / 1.2)), stgVmBtn("fa-magnifying-glass-plus", "Acercar", z(1.2)),
             stgVmBtn("fa-expand", "Encuadrar", () => { stgEncuadrar(); stgVmPintar(); }, "ancho")]));
-        const pan = (dx, dy) => () => { const v = 60 / stg.cam.zoom; stg.cam.x += dx * v; stg.cam.y += dy * v; };
+        const pan = (dx, dy) => () => { const v = 60 / stg.cam.zoom; stg.cam.x += dx * v; stg.cam.y += dy * v; stgMarcarSucio(); stgPedirFrame(); };
         add(stgVmGrupo("Mover cámara (o arrastra con un dedo en el fondo)", [stgVmBtn("fa-arrow-left", "", pan(-1, 0)), stgVmBtn("fa-arrow-up", "", pan(0, -1)), stgVmBtn("fa-arrow-down", "", pan(0, 1)), stgVmBtn("fa-arrow-right", "", pan(1, 0))], "pad"));
         const vistas = [["chars", "Ver personajes"], ["nombres", "Ver nombres"], ["suelo", "Líneas del suelo"], ["marcadores", "Marcadores"], ["camara", "Cámara"]];
         add(stgVmGrupo("Vista", vistas.map(([k, t]) => stgVmBtn(stg.vista[k] ? "fa-square-check" : "fa-square", t, () => { document.querySelector(`#stage-editor .stg-menubar [data-vista="${k}"]`).click(); stgMenuCerrar(); stgVmPintar(); }, stg.vista[k] ? "on" : "")), "col"));

@@ -1163,7 +1163,7 @@ function ieAbrirSelector(tipo, indice) {
     const input = document.getElementById("ie-file");
     if (!input || !ieUI.importacion) return;
     ieUI.selectorDestino = { tipo, indice: indice ?? null };
-    input.accept = tipo === "hxc" ? ".hxc,.hx,.png,.astc,.xml" : (tipo === "png" ? ".png,.astc,.ktx,.ktx2,image/png,.xml" : ".xml,text/xml,.png,.astc");
+    input.removeAttribute("accept");
     input.multiple = true;
     input.value = "";
     try { input.click(); } catch (e) { }

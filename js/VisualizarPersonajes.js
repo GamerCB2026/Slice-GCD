@@ -501,7 +501,13 @@ function leerAtlasSparrow(texto) {
 // Frames de una animación: SubTextures cuyo nombre empieza con el prefijo,
 // ordenados por su número final (como addByPrefix / addByIndices de Flixel).
 function framesDeAnimacion(atlas, anim) {
-    const coinciden = atlas.frames.filter((f) => f.nombre.startsWith(anim.prefijo));
+    const pref = String(anim.prefijo || "");
+    const exactos = atlas.frames.filter((f) => {
+        if (!f.nombre.startsWith(pref)) return false;
+        const resto = f.nombre.slice(pref.length);
+        return resto === "" || /^\s*\d+(?:\.(?:png|astc))?$/i.test(resto);
+    });
+    const coinciden = exactos.length ? exactos : atlas.frames.filter((f) => f.nombre.startsWith(pref));
     coinciden.sort((a, b) => (a.num - b.num) || (a.orden - b.orden));
     if (!anim.indices.length) return coinciden;
     const resultado = [];

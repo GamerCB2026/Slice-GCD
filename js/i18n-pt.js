@@ -321,7 +321,7 @@ window.I18N_PT = {
 "Desplazamiento X": "Deslocamento X",
 "Desplazamiento Y": "Deslocamento Y",
 "Detener prueba (Esc)": "Parar o Teste (Esc)",
-"Dibujante de la página Chart Editor GCD con algunos dibujos y cambios de página": "Desenhador da página Chart Editor GCD com alguns desenhos e alterações da página",
+"Dibujante de la página Slice GCD con algunos dibujos y cambios de página": "Desenhador da página Slice GCD com alguns desenhos e alterações da página",
 "Dificultad": "Dificuldade",
 "Dificultad (1-15)": "Dificuldade (1-15)",
 "Dificultad y variaciones": "Dificuldade e variações",
@@ -1258,9 +1258,9 @@ window.I18N_PT = {
     "Descargar En Apk": "Downloads",
 "BIENVENIDO A DESCARGAS GCD": "BEM-VINDO AOS DOWNLOADS GCD",
 "Descargas oficiales": "Downloads oficiais",
-"Bienvenido, espero esta pagina web te guste. Digamos que tras mucho esfuerzo y hacer que esta pagina web sea un éxito, logramos adaptarlo a un apk para que puedan descargarlo de forma oficial sin que te metas unos 9999 virus. Espero te sirva esta app de un modo en que les sea mas cómodo usarlo sin acceso a internet o cosas mejores, de pronto y alguna actualización exclusiva que puedan usar. Posiblemente se adapte el Test Song Chart Editor GCD para que puedan usarlo desde la misma aplicación; de este modo contendrían un FNF incluido totalmente desde la app (de paso este apartado se usara para mas cosas, no solo para descargar el apk).": "Bem-vindo! Espero que você goste deste site. Digamos que, depois de muito esforço e de fazer este site ser um sucesso, conseguimos adaptá-lo para um APK para que vocês possam baixá-lo de forma oficial sem pegar uns 9999 vírus. Espero que este app sirva para que seja mais cômodo usá-lo sem acesso à internet, ou talvez coisas melhores, como alguma atualização exclusiva que vocês possam usar. Possivelmente o Test Song Chart Editor GCD será adaptado para que vocês possam usá-lo pelo próprio aplicativo; assim ele teria um FNF incluído totalmente dentro do app (aliás, esta seção será usada para mais coisas, não só para baixar o APK).",
-"Descargar Chart Editor GCD": "Baixar Chart Editor GCD",
-"Descargar Chart Editor GCD para Android": "Baixar Chart Editor GCD para Android",
+"Bienvenido, espero esta pagina web te guste. Digamos que tras mucho esfuerzo y hacer que esta pagina web sea un éxito, logramos adaptarlo a un apk para que puedan descargarlo de forma oficial sin que te metas unos 9999 virus. Espero te sirva esta app de un modo en que les sea mas cómodo usarlo sin acceso a internet o cosas mejores, de pronto y alguna actualización exclusiva que puedan usar. Posiblemente se adapte el Test Song Slice GCD para que puedan usarlo desde la misma aplicación; de este modo contendrían un FNF incluido totalmente desde la app (de paso este apartado se usara para mas cosas, no solo para descargar el apk).": "Bem-vindo! Espero que você goste deste site. Digamos que, depois de muito esforço e de fazer este site ser um sucesso, conseguimos adaptá-lo para um APK para que vocês possam baixá-lo de forma oficial sem pegar uns 9999 vírus. Espero que este app sirva para que seja mais cômodo usá-lo sem acesso à internet, ou talvez coisas melhores, como alguma atualização exclusiva que vocês possam usar. Possivelmente o Test Song Slice GCD será adaptado para que vocês possam usá-lo pelo próprio aplicativo; assim ele teria um FNF incluído totalmente dentro do app (aliás, esta seção será usada para mais coisas, não só para baixar o APK).",
+"Descargar Slice GCD": "Baixar Slice GCD",
+"Descargar Slice GCD para Android": "Baixar Slice GCD para Android",
 "APK oficial": "APK oficial",
 "Archivo oficial, sin virus": "Arquivo oficial, sem vírus",
 "Más descargas muy pronto": "Mais downloads em breve",
@@ -1344,7 +1344,7 @@ Object.assign(window.I18N_PT, {
 "Creador de sonidos y música de fondo que contiene la página también sabe hacer remakes": "Criador dos sons e da música de fundo da página; também sabe fazer remakes",
 /* pg12: descarga .ipa demo */
 "Descargar .ipa": "Baixar .ipa",
-"Descargar Chart Editor GCD para iOS (.ipa)": "Baixar Chart Editor GCD para iOS (.ipa)",
+"Descargar Slice GCD para iOS (.ipa)": "Baixar Slice GCD para iOS (.ipa)",
 "Sigue siendo una demo y puede tener demasiados errores. Se instala con Sideloadly.": "Ainda é uma demo e pode ter muitos erros. Instale com o Sideloadly.",
 "El .ipa todavía no está disponible. ¡Vuelve pronto!": "O .ipa ainda não está disponível. Volte em breve!",
 /* pg14: FNF Preview #4 */
@@ -1406,7 +1406,29 @@ Object.assign(window.I18N_PT, {
 
 /* pg36: descarga Setup Windows (.exe) */
 Object.assign(window.I18N_PT, {
-"Chart Editor GCD Setup (.exe) Windows": "Chart Editor GCD Setup (.exe) Windows",
+"Slice GCD Setup (.exe) Windows": "Slice GCD Setup (.exe) Windows",
 "Si SmartScreen avisa: Más información > Ejecutar de todas formas": "Se o SmartScreen avisar: Mais informações > Executar mesmo assim",
-"El instalador todavía no está publicado. ¡Vuelve pronto!": "O instalador ainda não está publicado. Volte em breve!"
+"El instalador todavía no está publicado. ¡Vuelve pronto!": "O instalador ainda não está publicado. Volte em breve!",
+"Navidad": "Natal",
+"Navidad: ON": "Natal: ON",
+"Activar modo Navidad": "Ativar modo Natal",
+"Desactivar modo Navidad": "Desativar modo Natal",
+"Modo Navidad activado 🎄": "Modo Natal ativado 🎄",
+"Modo Navidad desactivado": "Modo Natal desativado",
+"Nombre de la imagen (fijo)": "Nome da imagem (fixo)",
+"Imagen cargada (fija)": "Imagem carregada (fixa)",
+"AssetPath (ej: namestage/objeto)": "AssetPath (ex: namestage/objeto)",
+"(sin imagen)": "(sem imagem)",
+"(Color sólido)": "(Cor sólida)",
+"Transparencia de BF": "Transparência do BF",
+"Transparencia": "Transparência",
+"Transparencia (activada)": "Transparência (ativada)",
+"AssetPath del personaje (ubicación)": "AssetPath do personagem (localização)",
+"AssetPath que se escribirá en el .json": "AssetPath que será escrito no .json",
+"Preview 5 — gameplay/characters/<namepersonaje>/<personaje>": "Preview 5 — gameplay/characters/<namepersonagem>/<personagem>",
+"Anterior V0.8.7 — characters/<personaje>": "Anterior V0.8.7 — characters/<personagem>",
+"Preview 5: coloca el .json y los sprites en": "Preview 5: coloque o .json e os sprites em",
+"Clásico: coloca el .json en": "Clássico: coloque o .json em",
+"y sprites en": "e sprites em",
+"dificultad(es)": "dificuldade(s)"
 });

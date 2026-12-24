@@ -125,7 +125,7 @@ body.stage-editor-mode .sidebar-tabs .tab-btn-stage.active .menu-icon-fa { color
 
 /* 2. Modales (Nuevo Stage / Recientes) */
 .stg-modal { position: fixed; inset: 0; z-index: 9000; display: none; align-items: center; justify-content: center;
-    background: rgba(2,8,22,0.6); backdrop-filter: blur(3px); padding: 16px; }
+    background: rgba(2,8,22,0.6);  padding: 16px; }
 .stg-modal.active { display: flex; }
 .stg-modal-box { width: min(480px, 100%); max-height: 90vh; overflow: auto; border-radius: 16px; padding: 18px;
     color: var(--stg-text); border: 1px solid var(--stg-border);

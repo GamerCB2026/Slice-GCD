@@ -25,7 +25,7 @@
   border: 2px solid rgba(255,255,255,.22) !important; border-radius: 18px;
   background: linear-gradient(120deg, color-mix(in srgb, var(--pg-c) 55%, rgba(0,0,0,.35)) 0%, color-mix(in srgb, var(--pg-c) 18%, rgba(0,0,0,.25)) 60%, color-mix(in srgb, var(--pg-c2) 25%, transparent) 100%);
   box-shadow: 0 14px 34px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.25);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+   
 }
 #main-menu .pg-hero > :not(.pg-badge):not(.pg-deco) { grid-column: 2; position: relative; z-index: 2; min-width: 0; }
 #main-menu .pg-hero .panel-subtitle { max-width: 60ch; margin-top: 6px; }
@@ -58,7 +58,7 @@
 /* ---------- Barra de herramientas ---------- */
 .pg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 var(--pg-gap); padding: 10px;
   border-radius: 14px; background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.14);
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: pg-empty-in .5s .15s cubic-bezier(.2,1.3,.4,1) backwards; }
+    animation: pg-empty-in .5s .15s cubic-bezier(.2,1.3,.4,1) backwards; }
 .pg-count { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; font-weight: 800; font-size: 15px;
   color: var(--gcd-accent-ink, #fff); background: var(--pg-c); border: 2px solid rgba(255,255,255,.85); border-radius: 12px; box-shadow: 3px 3px 0 rgba(0,0,0,.4); }
 .pg-count small { font-weight: 600; opacity: .85; font-size: 12px; }
@@ -363,3 +363,15 @@
 .pg-cover-ico.pg-ico-svg { width: 30px; height: 30px; padding: 4px; display: grid; place-items: center; color: var(--pg-c2); border: 1.5px solid var(--pg-c2); background: rgba(0,0,0,.45); }
 .pg-cover-ico.pg-ico-svg svg { width: 100%; height: 100%; }
 @media (max-width: 640px) and (orientation: portrait), (max-width: 480px) { .pg-cover-ico.pg-ico-svg { width: 22px; height: 22px; padding: 3px; } }
+
+/* Slice GCD: botón + flotante fijo en <body> (no se mueve con el scroll del panel). */
+@media (max-width: 760px), (pointer: coarse) {
+  body > .pg-fab { position: fixed !important; }
+  body > .pg-fab:not(.pg-fab-on) { display: none !important; }
+}
+body > .pg-fab:not(.pg-fab-on) { display: none !important; }
+body > .pg-fab { --pg-c: var(--gcd-accent, #8E27F5); --pg-c2: var(--gcd-focus, #C9A6FF); }
+body > .pg-fab.pg-ed-stage { --pg-c2: var(--stg-accent, #4da3ff); }
+body > .pg-fab.pg-ed-anim  { --pg-c2: var(--ae-accent2, #e2e5ea); }
+body > .pg-fab.pg-ed-cam   { --pg-c2: var(--ce-accent, #2ee07a); }
+body > .pg-fab.pg-ed-shd   { --pg-c: var(--sh-accent, #ff1744); --pg-c2: var(--sh-accent2, #ff7a8c); }

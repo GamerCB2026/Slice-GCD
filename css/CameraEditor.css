@@ -43,7 +43,7 @@ html[data-theme="light"] .tab-btn-cam.active, html[data-theme="light"] body.cam-
 html[data-theme="light"] .tab-btn-cam.active .menu-icon-fa { color:#fff !important; }
 
 /* Modal de configuración */
-.ce-modal-bg { position:fixed; inset:0; z-index:9000; background:rgba(2,10,6,.72); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:14px; }
+.ce-modal-bg { position:fixed; inset:0; z-index:9000; background:rgba(2,10,6,.72);  display:flex; align-items:center; justify-content:center; padding:14px; }
 .ce-modal { width:min(860px,100%); max-height:94vh; display:flex; flex-direction:column; background:linear-gradient(170deg, var(--ce-bg2), var(--ce-bg1)); color:var(--ce-text); border:1px solid var(--ce-border); border-radius:16px; box-shadow:0 0 40px var(--ce-glow), 0 20px 60px rgba(0,0,0,.5); font-family:inherit; }
 .ce-modal-h { padding:16px 20px 10px; border-bottom:1px solid var(--ce-border); }
 .ce-modal-h h2 { margin:0; font-size:20px; color:var(--ce-accent2); display:flex; gap:10px; align-items:center; }

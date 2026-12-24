@@ -9,12 +9,26 @@
 (function () {
   "use strict";
   var KEY = "gcd_audio_v2";
-  var DEF = { click: true, stageMusic: true, animMusic: true, chartMusic: true, camMusic: true, music: 1, sfx: 0.5 };
+  var DEF = { click: true, stageMusic: true, animMusic: true, chartMusic: false, camMusic: true, music: 0.55, sfx: 0.5 };
   var cfg = {};
   try { var raw = JSON.parse(localStorage.getItem(KEY) || "{}"); for (var k in DEF) cfg[k] = (raw && typeof raw[k] === typeof DEF[k]) ? raw[k] : DEF[k]; }
   catch (e) { for (var k2 in DEF) cfg[k2] = DEF[k2]; }
   function clamp(v) { v = +v; return isFinite(v) ? Math.max(0, Math.min(1, v)) : 0; }
   cfg.music = clamp(cfg.music); cfg.sfx = clamp(cfg.sfx);
+  try {
+    if (!localStorage.getItem("gcd_audio_chart_v090")) {
+      cfg.chartMusic = false;
+      localStorage.setItem("gcd_audio_chart_v090", "1");
+      localStorage.setItem(KEY, JSON.stringify(cfg));
+    }
+  } catch (e) {}
+  var pausaExterna = false;
+  function volEfectivo(c) {
+    var base = clamp(cfg.music);
+    if (c === "chart") return clamp(base * 0.22);
+    if (c === "stage" || c === "anim" || c === "camera" || c === "shader") return clamp(base * 0.38);
+    return base;
+  }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) {} }
 
   // ---------- Efectos (pequeño "pool" para que los clics rápidos no se corten) ----------
@@ -73,6 +87,7 @@
   // Dónde está el usuario: "shell" (inicio/menú/ventanas), "stage", "anim" o "" (Chart / Camera / nada).
   function contexto() {
     var g = function (id) { return document.getElementById(id); };
+    if (vis(g("shd-editor"))) return "shader";
     if (vis(g("cam-editor"))) return "camera";
     if (vis(g("stage-editor"))) return "stage";
     if (vis(g("anim-editor"))) return "anim";
@@ -81,11 +96,12 @@
     return "";
   }
   function quiereMusica(c, usePl) {
-    if (cfg.music <= 0 || document.hidden) return false;
+    if (cfg.music <= 0 || document.hidden || pausaExterna) return false;
     if (c === "shell") return true;
     if (c === "stage") return usePl || cfg.stageMusic;
     if (c === "anim") return usePl || cfg.animMusic;
-    if (c === "chart") return (usePl || cfg.chartMusic) && !chartSuena();
+    if (c === "shader") return usePl || cfg.stageMusic;
+    if (c === "chart") return cfg.chartMusic && !chartSuena();
     if (c === "camera") return (usePl || cfg.camMusic) && !camaraSuena();
     return false;
   }
@@ -128,12 +144,12 @@
     if (!wpTapa && quiereMusica(c, usePl)) {
       if (m.paused) {
         var desdeSilencio = (c === "chart" || c === "camera") && cedida;
-        if (desdeSilencio) m.volume = 0; else m.volume = clamp(cfg.music);
+        if (desdeSilencio) m.volume = 0; else m.volume = volEfectivo(c);
         var r = m.play(); if (r && r.then) r.then(function () { bloqueado = false; }, function () { bloqueado = true; });
-        if (desdeSilencio) fadeA(m, clamp(cfg.music), 450);
+        if (desdeSilencio) fadeA(m, volEfectivo(c), 450);
       } else if (cedida && (c === "chart" || c === "camera")) {
-        fadeA(m, clamp(cfg.music), 450);
-      } else if (!fadeT) m.volume = clamp(cfg.music);
+        fadeA(m, volEfectivo(c), 450);
+      } else if (!fadeT) m.volume = volEfectivo(c);
       cedida = false;
     } else if (m && !m.paused) {
       if (wpTapa) { cancelarFade(); cedida = false; m.pause(); }
@@ -217,7 +233,10 @@
   // Llamado por el Chart Editor / Camera Editor al reproducir o pausar.
   window.gcdMusicaFondoAlReproducir = function () { sync(); };
 
+  window.addEventListener("focus", function () { if (pausaExterna) { pausaExterna = false; sync(); } });
   window.GCDAudio = {
+    pausarPorExterno: function () { pausaExterna = true; cancelarFade(); try { if (bgm && !bgm.paused) bgm.pause(); } catch (e) {} try { if (plEl && !plEl.paused) plEl.pause(); } catch (e) {} emitir(); },
+    reanudarPorExterno: function () { pausaExterna = false; sync(); },
     sfx: sfx,
     click: function () { if (cfg.click) sfx("click"); },
     enter: function () { sfx("enter"); },

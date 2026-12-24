@@ -220,7 +220,7 @@ function abrirSelectBuscableGCD(select) {
     // (el pointerdown que abrió la lista ya pasó, así que se puede escuchar desde ya)
     document.addEventListener("pointerdown", cerrarSelectBuscableFueraGCD, true);
     window.addEventListener("resize", posicionarSelectBuscableGCD);
-    document.addEventListener("scroll", reposicionarOcerrarSelectBuscableGCD, true);
+    document.addEventListener("scroll", reposicionarOcerrarSelectBuscableGCD, { capture: true, passive: true });
 }
 
 function filtrarSelectBuscableGCD(texto) {
@@ -316,7 +316,7 @@ function cerrarSelectBuscableGCD(devolverFoco) {
     const { panel, select } = ddBuscableGCD;
     document.removeEventListener("pointerdown", cerrarSelectBuscableFueraGCD, true);
     window.removeEventListener("resize", posicionarSelectBuscableGCD);
-    document.removeEventListener("scroll", reposicionarOcerrarSelectBuscableGCD, true);
+    document.removeEventListener("scroll", reposicionarOcerrarSelectBuscableGCD, { capture: true, passive: true });
     if (panel) panel.remove();
     if (select) {
         select.classList.remove("gcd-dd-abierto");

@@ -50,19 +50,18 @@ abrirStageEditorCon = async function (stage) {
     await stgNormalizarArchivosASTC(stage.files);
     return _stgAbrirOriginal(stage);
 };
-// Cargar imagen / frames de un objeto (acepta ASTC).
+// Cargar imagen / frames de un objeto (acepta ASTC). Guarda la imagen con su clave fija (_srcKey/_xmlKey)
+// para que cambiar el AssetPath nunca quite la imagen ni los frames.
 stgCargarGrafico = async function (pr, frames) {
     const f = await stgElegirArchivo(frames ? ".xml,.txt" : STG_ACCEPT_IMG); if (!f) return;
-    const base = pr.assetPath.startsWith("#") ? f.name.replace(/\.[^.]+$/, "") : pr.assetPath;
     try {
         if (frames) {
-            const txt = await stgLeerComo(f, "texto"); const ext = /\.txt$/i.test(f.name) ? ".txt" : ".xml";
-            stgAccion(); pr.animType = ext === ".txt" ? "packer" : "sparrow"; stg.stage.files[base + ext] = txt;
+            const txt = await stgLeerComo(f, "texto");
+            stgGuardarGraficoCargado(pr, true, f.name, null, txt, /\.txt$/i.test(f.name));
         } else {
             const url = await stgImagenADataURL(f);
-            stgAccion(); stg.stage.files[base + ".png"] = url; if (pr.assetPath.startsWith("#")) pr.scale = [1, 1];
+            stgGuardarGraficoCargado(pr, false, f.name, url, null, false);
         }
-        pr.assetPath = base; stgRefrescarTodo();
     } catch (e) { console.warn(e); stgToast(e.message || String(e)); }
 };
 stgCargarDeURL = async function (pr) {
@@ -71,24 +70,13 @@ stgCargarDeURL = async function (pr) {
         const r = await fetch(url); if (!r.ok) throw new Error("HTTP " + r.status);
         const data = await stgImagenADataURL(await r.blob());
         const base = (url.split("/").pop() || "image").replace(/\?.*$/, "").replace(/\.[^.]+$/, "") || "image";
-        stgAccion(); stg.stage.files[base + ".png"] = data; pr.assetPath = base; pr.scale = [1, 1]; stgRefrescarTodo();
+        stgGuardarGraficoCargado(pr, false, base, data, null, false);
     } catch (e) { stgToast("No se pudo descargar (el sitio debe permitir CORS): " + e.message); }
 };
 
 // ---------- Descargar / Importar Stage (.json) ----------
 function stgDatosVSlice() {
-    const d = stg.stage.data;
-    const end = { version: d.version || "1.0.0", name: d.name, cameraZoom: d.cameraZoom, directory: d.directory, props: [], characters: {} };
-    d.props.forEach((p) => {
-        const color = p.assetPath.startsWith("#");
-        const o = { name: p.name, assetPath: p.assetPath, position: p.position.slice(), zIndex: p.zIndex, isPixel: !!p.isPixel, scale: Array.isArray(p.scale) ? p.scale.slice() : p.scale,
-            alpha: p.alpha, danceEvery: p.danceEvery, scroll: p.scroll.slice(), animations: stgClon(p.animations || []), startingAnimation: p.startingAnimation,
-            animType: p.animType, flipX: !!p.flipX, flipY: !!p.flipY, angle: p.angle, blend: p.blend || "", color: color ? "#FFFFFF" : (p.color || "#FFFFFF") };
-        if (p.atlasSettings) o.atlasSettings = p.atlasSettings;
-        end.props.push(o);
-    });
-    ["bf", "dad", "gf"].forEach((k) => { end.characters[k] = stgClon(d.characters[k]); });
-    return end;
+    return typeof stgSanitizarStageVSlice === "function" ? stgSanitizarStageVSlice(stg.stage.data) : stg.stage.data;
 }
 function stgDescargarJSON() {
     if (!stg.stage) return;
@@ -96,7 +84,7 @@ function stgDescargarJSON() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([JSON.stringify(stgDatosVSlice(), null, 2)], { type: "application/json" }));
     a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     stgToast("Stage descargado: " + nombre);
 }
 async function stgImportarJSONAjustes() {
@@ -397,7 +385,7 @@ function stgICPaso(n) {
 function stgICElegirFormato(fmt) {
     const o = document.getElementById("stg-modal-importar"), F = STG_IC_FORMATOS[fmt];
     stgIC.fmt = fmt; stgIC.stageFiles = []; stgIC.imagenes = [];
-    const inp = o.querySelector(".stg-ic-in-stage"); inp.accept = F.acc; inp.multiple = !!F.multi;
+    const inp = o.querySelector(".stg-ic-in-stage"); inp.removeAttribute("accept"); inp.multiple = !!F.multi;
     if (fmt === "fnfs") { inp.value = ""; inp.click(); return; }
     o.querySelector(".stg-ic-ayuda").textContent = { json: "El .json de V-Slice (data/stages)", psych: "El .json del stage; puedes elegir también el .lua del mismo stage", codename: "El .xml del stage", kade: "Opcional: el chart .json de la canción" }[fmt];
     o.querySelector(".stg-ic-kade").hidden = !F.kade;
@@ -484,7 +472,7 @@ function stgCrearHelp() {
         <section><h3>Probar Stage</h3>
             <p><strong>ENTER</strong> o <strong>Probar Stage</strong> inicia/detiene la prueba con los personajes bailando; TAB cambia de personaje.</p></section>
         <section><h3>Acerca de</h3>
-            <p>Stage Editor · FNF Chart Editor GCD V0.8.4. Basado en el Stage Editor de Friday Night Funkin' V-Slice. Formato .fnfs compatible.</p></section>
+            <p>Stage Editor · Slice GCD V0.9.0 B2. Basado en el Stage Editor de Friday Night Funkin' V-Slice. Formato .fnfs compatible.</p></section>
     </div>`;
     document.body.appendChild(w);
     w.addEventListener("click", (e) => {

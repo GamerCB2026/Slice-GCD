@@ -1,0 +1,100 @@
+/* Slice GCD V0.9.0 B2 — Modo Navidad (ligero, 0 lag, desactivado = 0 costo) */
+#gcd-navidad-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 14px auto 0;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, .28);
+  background: rgba(18, 14, 28, .78);
+  color: #fff;
+  font-family: 'GCD Outfit', 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .03em;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+  transition: transform .15s ease, background .2s ease, border-color .2s ease;
+  z-index: 2;
+}
+#gcd-navidad-btn:hover { transform: translateY(-1px); border-color: rgba(255, 215, 110, .75); }
+#gcd-navidad-btn:active { transform: scale(.96); }
+#gcd-navidad-btn .gcd-nav-ic { font-size: 15px; line-height: 1; }
+html.gcd-navidad #gcd-navidad-btn {
+  background: linear-gradient(135deg, #b81d2a 0%, #166534 100%);
+  border-color: #ffd76a;
+  box-shadow: 0 0 0 2px rgba(255, 215, 106, .35), 0 6px 18px rgba(184, 29, 42, .45);
+}
+
+/* Guirnalda / luces navideñas sutiles en el borde superior (inicio + todos los editores) */
+html.gcd-navidad .gcd-nav-luces {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  z-index: 9998;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    #ef4444 0 18px,
+    #facc15 18px 36px,
+    #22c55e 36px 54px,
+    #38bdf8 54px 72px
+  );
+  opacity: .9;
+}
+
+/* Toques navideños ligeros en editores (sin blur ni sombras pesadas) */
+html.gcd-navidad .top-bar,
+html.gcd-navidad .stg-menubar,
+html.gcd-navidad .ae-menubar,
+html.gcd-navidad .ce-topbar,
+html.gcd-navidad .sx-top {
+  border-bottom: 2px solid #d62828 !important;
+  box-shadow: inset 0 2px 0 rgba(250, 204, 21, .45);
+}
+html.gcd-navidad .gcd-start,
+html.gcd-navidad .panel-title {
+  text-shadow: 0 2px 10px rgba(214, 40, 40, .35);
+}
+
+/* Capa de nieve ultra-ligera (solo 14 copos GPU translate3d; se pausa al reproducir o pestaña oculta) */
+.gcd-nav-nieve {
+  position: fixed;
+  inset: 0;
+  z-index: 9997;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+.gcd-nav-copo {
+  position: absolute;
+  top: -12px;
+  width: var(--s, 5px);
+  height: var(--s, 5px);
+  left: var(--x, 10%);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .82);
+  will-change: transform;
+  animation: gcdNieveCae var(--d, 11s) linear var(--dl, 0s) infinite;
+}
+@keyframes gcdNieveCae {
+  0% { transform: translate3d(0, -16px, 0); opacity: 0; }
+  8% { opacity: .85; }
+  90% { opacity: .75; }
+  100% { transform: translate3d(var(--dx, 18px), 104vh, 0); opacity: 0; }
+}
+html.gcd-pausado .gcd-nav-copo,
+html.gcd-reproduciendo .gcd-nav-copo {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gcd-nav-copo { animation: none !important; display: none !important; }
+}
+@media (max-width: 600px) {
+  #gcd-navidad-btn { margin-top: 10px; padding: 8px 15px; font-size: 12px; }
+}

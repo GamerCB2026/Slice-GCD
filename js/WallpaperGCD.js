@@ -22,7 +22,12 @@
   function toast(m) { if (typeof mostrarToastGCD === "function") mostrarToastGCD(t(m)); else console.log(m); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function item(id) { for (var i = 0; i < st.items.length; i++) if (st.items[i].id === id) return st.items[i]; return null; }
-  function guardar() { return AlmacenGCD.metaSet(META, st).catch(function (e) { console.warn(e); }); }
+  var cargadoOk = false, pendienteGuardar = false;
+  function guardar() {
+    // Nunca escribir antes de haber leído bien lo guardado (evita pisar la galería con una vacía).
+    if (!cargadoOk) { pendienteGuardar = true; return Promise.resolve(); }
+    return AlmacenGCD.metaSet(META, st).catch(function (e) { console.warn(e); });
+  }
   function tipoDe(f) {
     var n = f.name || "", ty = f.type || "";
     if (ty.indexOf("video/") === 0 || VID_EXT.test(n)) return "video";
@@ -58,22 +63,44 @@
   function liberarUrls() {
     Object.keys(urls).forEach(function (id) { if (id !== st.menu && id !== st.chart) { try { URL.revokeObjectURL(urls[id]); } catch (e) {} delete urls[id]; } });
   }
-  function urlDe(id) {
+  function urlDe(id, intento) {
     if (urls[id]) return Promise.resolve(urls[id]);
-    return AlmacenGCD.get(NS, id).then(function (b) { if (!b) return null; urls[id] = URL.createObjectURL(b); return urls[id]; });
+    intento = intento || 0;
+    // Reintenta: al arrancar, OPFS/IndexedDB pueden no estar listos todavía (wallpaper en blanco).
+    return AlmacenGCD.get(NS, id).catch(function () { return null; }).then(function (b) {
+      if (!b && intento < 3) return new Promise(function (r) { setTimeout(r, 300 * (intento + 1)); }).then(function () { return urlDe(id, intento + 1); });
+      if (!b) return null;
+      if (!urls[id]) urls[id] = URL.createObjectURL(b);
+      return urls[id];
+    });
   }
+  var seq = { menu: 0, chart: 0 };
   function aplicar(cual) {
+    var mio = ++seq[cual];
     var it = item(st[cual]);
     var root = document.documentElement;
     if (!it) {
       quitarCapa(cual);
       root.classList.remove(cual === "menu" ? "gcd-wp-menu" : "gcd-wp-chart");
+      if (cual === "menu") {
+        var hm = host("menu");
+        if (hm) hm.classList.remove("gcd-menu-bg-custom");
+      }
       if (typeof window.gcdPersonalizacionReaplicar === "function") window.gcdPersonalizacionReaplicar();
       return Promise.resolve();
     }
     return urlDe(it.id).then(function (u) {
-      if (!u) { toast("No se encontró el wallpaper."); return; }
-      var h = host(cual); if (!h) return;
+      if (mio !== seq[cual] || item(st[cual]) !== it) return; // otra aplicación más nueva manda
+      var h = host(cual);
+      if (!u) {
+        // No se borra nada: se reintenta más tarde (p. ej. al volver a la app).
+        fallidos[cual] = true;
+        return;
+      }
+      fallidos[cual] = false;
+      if (!h) { fallidos[cual] = true; return; }
+      var actual = capas[cual];
+      if (actual && actual.id === it.id && actual.el && actual.el.isConnected && actual.el.getAttribute("src") === u) return;
       quitarCapa(cual);
       var el;
       if (it.tipo === "video") {
@@ -84,11 +111,28 @@
         el.src = u;
       } else {
         el = document.createElement("img"); el.decoding = "async"; el.alt = ""; el.src = u;
+        // sx22: imágenes grandes se reducen al tamaño de pantalla (menos memoria). GIF se deja igual (animación).
+        if (it.tipo === "imagen") reducirImagen(el, u, it.id);
       }
       el.className = "gcd-wp-capa gcd-wp-" + cual;
       el.setAttribute("aria-hidden", "true");
       if (cual === "menu") h.insertBefore(el, h.firstChild); else h.appendChild(el);
-      capas[cual] = { tipo: it.tipo, el: el };
+      capas[cual] = { tipo: it.tipo, el: el, id: it.id };
+      // Si la imagen/video falla al decodificar, se vuelve a pedir el archivo una vez.
+      el.addEventListener("error", function () {
+        if (!capas[cual] || capas[cual].el !== el) return;
+        if (!el._reint) {
+          el._reint = true;
+          if (urls[it.id] === u) { try { URL.revokeObjectURL(u); } catch (e) {} delete urls[it.id]; }
+          setTimeout(function () { if (st[cual] === it.id) aplicar(cual); }, 400);
+          return;
+        }
+        // Si vuelve a fallar al decodificar, restaurar fondo base para no dejar el inicio negro.
+        if (cual === "menu") {
+          root.classList.remove("gcd-wp-menu");
+          h.classList.remove("gcd-menu-bg-custom");
+        }
+      });
       if (cual === "menu") {
         root.classList.add("gcd-wp-menu");
         var mimg = document.getElementById("gcd-menu-bg-img"); if (mimg) mimg.hidden = true;
@@ -102,6 +146,39 @@
       }
       sync();
     });
+  }
+  var fallidos = { menu: false, chart: false };
+  function reintentarFallidos() {
+    if (!APK) return;
+    ["menu", "chart"].forEach(function (cual) {
+      var cp = capas[cual];
+      if (fallidos[cual] || (item(st[cual]) && (!cp || !cp.el || !cp.el.isConnected))) aplicar(cual);
+    });
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) reintentarFallidos(); });
+  window.addEventListener("pageshow", reintentarFallidos);
+  window.addEventListener("focus", reintentarFallidos);
+  var reducidas = {};
+  function reducirImagen(el, u, id) {
+    var maxLado = Math.ceil(Math.max(screen.width, screen.height) * Math.min(window.devicePixelRatio || 1, 2));
+    var ya = reducidas[id];
+    if (ya && ya.max >= maxLado) { el.src = ya.url; return; }
+    var im = new Image(); im.decoding = "async";
+    im.onload = function () {
+      var W = im.naturalWidth, H = im.naturalHeight, m = Math.max(W, H);
+      if (!W || m <= maxLado * 1.25) return;
+      var k = maxLado / m, c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+      var g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(im, 0, 0, c.width, c.height);
+      c.toBlob(function (b) {
+        if (!b) return;
+        if (reducidas[id]) { try { URL.revokeObjectURL(reducidas[id].url); } catch (e) {} }
+        reducidas[id] = { url: URL.createObjectURL(b), max: maxLado };
+        if (el.isConnected && el.getAttribute("src") === u) el.src = reducidas[id].url;
+      }, "image/webp", 0.9);
+      c.width = c.height = 0;
+    };
+    im.src = u;
   }
   function aplicarTodo() { return Promise.all([aplicar("menu"), aplicar("chart")]).then(function () { liberarUrls(); pintarSinTinte(); sync(); }); }
 
@@ -129,7 +206,8 @@
       if (!cp || cp.tipo !== "video") return;
       var v = cp.el;
       var debeSonar = audioPedido && visible && !oculto && !plSuena && !cancion;
-      v.muted = !debeSonar; v.volume = Math.max(0, Math.min(1, vol));
+      var escalaVol = cual === "chart" ? 0.18 : 0.42;
+      v.muted = !debeSonar; v.volume = Math.max(0, Math.min(1, vol * escalaVol));
       if (visible && !oculto) { if (v.paused) { var r = v.play(); if (r && r.catch) r.catch(function () { v.muted = true; v.play().catch(function () {}); }); } }
       else if (!v.paused) v.pause();
     });
@@ -164,6 +242,8 @@
       return AlmacenGCD.put(NS, id, rec.blob).then(function () {
         st.items.push({ id: id, nombre: nombre, tipo: tipo, size: rec.blob.size || 0, t: Date.now() });
         if (!st[cual]) st[cual] = id;
+        // Solo se confirma (y se borra el fondo viejo) si la galería se leyó bien y se guardó.
+        if (!cargadoOk) { st.items = st.items.filter(function (x) { return x.id !== id; }); AlmacenGCD.del(NS, id); return false; }
         return guardar().then(function () { return aplicar(cual); }).then(function () { pintarSinTinte(); pintar(); return true; });
       });
     }).catch(function (e) { console.warn(e); return false; });
@@ -282,13 +362,25 @@
     if (!APK) { quitarAjustesWeb(); listoRes(); return; }
     pintarSinTinte();
     if (!window.AlmacenGCD) { listoRes(); return; }
-    AlmacenGCD.metaGet(META, null).then(function (c) {
-      if (c && Array.isArray(c.items)) {
-        st.items = c.items; st.menu = c.menu || null; st.chart = c.chart || null;
-        st.audio = { menu: !!(c.audio && c.audio.menu), chart: !!(c.audio && c.audio.chart) };
-      }
-      return aplicarTodo();
-    }).catch(function (e) { console.warn(e); }).then(function () { listoRes(); pintar(); });
+    var intentosCarga = 0;
+    function cargarMeta() {
+      return AlmacenGCD.metaGet(META, null).then(function (c) {
+        if (c && Array.isArray(c.items)) {
+          st.items = c.items; st.menu = c.menu || null; st.chart = c.chart || null;
+          st.audio = { menu: !!(c.audio && c.audio.menu), chart: !!(c.audio && c.audio.chart) };
+        } else if (c && typeof c === "object" && !Array.isArray(c.items)) {
+          console.warn("wallpapers: metadatos con formato inesperado; no se sobrescriben");
+          return aplicarTodo(); // no marcar cargadoOk: no se pisa lo guardado
+        }
+        cargadoOk = true;
+        if (pendienteGuardar) { pendienteGuardar = false; guardar(); }
+        return aplicarTodo();
+      }).catch(function (e) {
+        console.warn(e);
+        if (++intentosCarga < 5) return new Promise(function (r) { setTimeout(r, 600 * intentosCarga); }).then(cargarMeta);
+      });
+    }
+    cargarMeta().then(function () { listoRes(); pintar(); });
     setInterval(sync, 1500);
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && modal && !modal.hidden) { if (typeof window.gcdModalAbierto === "function" && window.gcdModalAbierto()) return; cerrar(); } });
     window.addEventListener("gcd-idioma", function () { pintarSinTinte(); pintar(); });

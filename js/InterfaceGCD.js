@@ -390,7 +390,7 @@
     { id: "stage", pal: "stage", img: "Icons/Stage Editor/IconArchivar.png" },
     { id: "anim", pal: "anim", img: "Icons/Animation Editor/IconArchivar.png" },
     { id: "cam", pal: "cam", img: "Icons/Camera Editor/IconArchivar.png" },
-    { id: "shd", pal: "shd" } // candado (SVG.shd); no hay IconArchivar propio
+    { id: "shd", pal: "shd", img: "Icons/Shader Editor/IconShaderEditor.png" }
   ];
   var SIDE_L = [
     { id: "ajustes", pal: "default", img: "Interfaz/Iconos/Config.png" },
@@ -559,7 +559,7 @@
       '<div class="gcd-fx" aria-hidden="true"><span class="gcd-fx-glow"></span><span class="gcd-fx-lines"></span></div>' +
       '<section class="gcd-title" aria-label="GCD">' +
         '<div class="gcd-title-inner">' +
-          '<h1 class="gcd-logo">' + logoImg("gcd-logo-img", "GCD.png", "GCD") + logoImg("gcd-logo-ced", "CED.png", "Editor GCD Update") + '</h1>' +
+          '<h1 class="gcd-logo">' + logoImg("gcd-logo-img", "V0.9.0 GCD/SliceGCD-opt.png", "Slice GCD") + logoImg("gcd-logo-ced", "V0.9.0 GCD/SHXST-opt.png", "Shader Editor X Style Editor") + '</h1>' +
           '<button type="button" class="gcd-start"><span class="gcd-start-arrow" aria-hidden="true"></span><span data-t="start"></span><span class="gcd-start-arrow gcd-r" aria-hidden="true"></span></button>' +
           '<p class="gcd-title-hint" data-t="hint"></p>' +
         '</div>' +

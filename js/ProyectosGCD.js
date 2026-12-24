@@ -7,7 +7,8 @@
     { panel: "panel-recientes", grid: "lista-proyectos-grid", ed: "chart", ico: "fa-music", img: "Interfaz/Iconos/ProjectsChartEditor.png", nuevo: "Nuevo Chart", nom: "charts" },
     { panel: "panel-stage", grid: "lista-stages-grid", ed: "stage", ico: "fa-cubes", img: "Icons/Stage Editor/IconArchivar.png", nuevo: "Nuevo Stage", nom: "stages" },
     { panel: "panel-anim", grid: "lista-anim-grid", ed: "anim", ico: "fa-person-running", img: "Icons/Animation Editor/IconArchivar.png", nuevo: "Nueva Animación", nom: "animaciones" },
-    { panel: "panel-cam", grid: "lista-cam-grid", ed: "cam", ico: "fa-video", img: "Icons/Camera Editor/IconArchivar.png", nuevo: "Nueva Cámara", nom: "cámaras" }
+    { panel: "panel-cam", grid: "lista-cam-grid", ed: "cam", ico: "fa-video", img: "Icons/Camera Editor/IconArchivar.png", nuevo: "Nueva Cámara", nom: "cámaras" },
+    { panel: "panel-shd", grid: "lista-shd-grid", ed: "shd", ico: "fa-wand-magic-sparkles", img: "Icons/Shader Editor/IconShaderEditor.png", nuevo: "Nuevo Shader", nom: "shaders" }
   ];
   var RM = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   var NOTA = ["#C24B99", "#00FFFF", "#12FA05", "#F9393F"];
@@ -166,7 +167,8 @@
     cards.forEach(function (c) { if (!c.classList.contains("pg-card")) delete c.dataset.pgIdx; });
     var k = 0; cards.forEach(function (c) { decorarCard(c, esProyecto(c) ? k++ : 0, cfg); });
     var n = aplicarVista(panel, grid, cfg);
-    if (cfg.ed !== "chart") portadasReales(panel, grid, cfg);
+    if (cfg.ed === "shd") portadasShader(grid);
+    else if (cfg.ed !== "chart") portadasReales(panel, grid, cfg);
     panel.classList.toggle("pg-vacio", n === 0);
     var cnt = panel.querySelector(".pg-count");
     if (cnt && cnt.dataset.n !== String(n)) {
@@ -240,7 +242,12 @@
     var fab = el("button", "pg-fab", '<i class="fa-solid fa-plus"></i>');
     fab.type = "button"; fab.setAttribute("aria-label", cfg.nuevo); fab.title = cfg.nuevo;
     fab.addEventListener("click", function () { nuevo(grid); });
-    panel.appendChild(fab);
+    // Slice GCD: el botón flotante va en <body>; dentro del panel la animación gcd-window-in
+    // (fill both) lo convertía en "absolute" respecto al panel y se movía al hacer scroll.
+    fab.classList.add("pg-ed-" + cfg.ed);
+    fab._pgPanel = panel;
+    document.body.appendChild(fab);
+    fabVisibles();
 
     var nr = el("p", "pg-noresults", '<i class="fa-solid fa-ghost"></i> <span>Nada coincide con tu búsqueda.</span>');
     grid.parentNode.insertBefore(nr, grid.nextSibling);
@@ -417,6 +424,20 @@
     document.querySelectorAll("#main-menu .content-panel.active .pg-cam").forEach(camPaso);
   }, 1300);
 
+  // Shader Editor: la portada es la miniatura de la vista previa (stage + personajes + shader) guardada en el archivado
+  function portadasShader(grid) {
+    Array.prototype.forEach.call(grid.children, function (card) {
+      if (!card.classList || !card.classList.contains("shd-proj")) return;
+      var cov = card.querySelector(".pg-cover"); if (!cov) return;
+      var mini = card.querySelector(":scope > img.shd-mini"), real = cov.querySelector("img.pg-real");
+      if (mini && mini.getAttribute("src")) {
+        if (!real) { real = document.createElement("img"); real.className = "pg-real"; real.alt = ""; real.draggable = false; cov.appendChild(real); }
+        if (real.getAttribute("src") !== mini.getAttribute("src")) real.setAttribute("src", mini.getAttribute("src"));
+        cov.classList.add("pg-has-real");
+      } else if (real) { real.remove(); cov.classList.remove("pg-has-real"); }
+    });
+  }
+
   async function portadasReales(panel, grid, cfg) {
     var tok = (panel._pgTok = (panel._pgTok || 0) + 1), lista = [];
     try { lista = (await leerRegistros(cfg.ed)) || []; } catch (e) { return; }
@@ -445,7 +466,22 @@
     panel._pgT = setTimeout(function () { panel.classList.remove("pg-enter"); }, 1900);
   }
 
-  function init() { PANELES.forEach(prepararPanel); }
+  // Muestra solo el + del panel activo mientras el menú está en modo sección.
+  function fabVisibles() {
+    var mm = document.getElementById("main-menu");
+    var seccion = !!mm && mm.classList.contains("gcd-screen-section");
+    document.querySelectorAll("body > .pg-fab").forEach(function (f) {
+      var p = f._pgPanel;
+      f.classList.toggle("pg-fab-on", seccion && !!p && p.classList.contains("active") && !mm.classList.contains("gcd-closing"));
+    });
+  }
+  function observarFab() {
+    var mm = document.getElementById("main-menu"); if (!mm || mm._pgFabObs) return; mm._pgFabObs = true;
+    var mo = new MutationObserver(fabVisibles);
+    mo.observe(mm, { attributes: true, attributeFilter: ["class"] });
+    mm.querySelectorAll(".content-panel").forEach(function (p) { mo.observe(p, { attributes: true, attributeFilter: ["class"] }); });
+  }
+  function init() { observarFab(); PANELES.forEach(prepararPanel); fabVisibles(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
   window.addEventListener("load", init);
 })();

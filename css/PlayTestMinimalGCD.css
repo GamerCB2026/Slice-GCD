@@ -1,0 +1,18 @@
+/* PlayTest (Minimal Mode) */
+#ptm-root{position:fixed;inset:0;z-index:100001;background:#000;overflow:hidden;touch-action:none;overscroll-behavior:contain}
+#ptm-fondo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+#ptm-canvas{position:absolute;inset:0;display:block}
+#ptm-carga{position:fixed;inset:0;z-index:100001;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font:24px system-ui,sans-serif}
+#ptm-pausa{position:absolute;inset:0;background:rgba(0,0,0,.6);overflow:hidden;animation:ptm-fade .8s cubic-bezier(.25,1,.5,1) both}
+#ptm-pausa[hidden]{display:none}
+@keyframes ptm-fade{from{background:rgba(0,0,0,0)}to{background:rgba(0,0,0,.6)}}
+#ptm-pausa .ptm-menu{position:absolute;inset:0}
+#ptm-pausa button{position:absolute;left:0;top:0;display:block;margin:0;padding:0;border:0;background:transparent;cursor:default;opacity:.6;transition:transform .33s cubic-bezier(.25,1,.5,1),opacity .2s ease;outline:none}
+#ptm-pausa button.ptm-sel{opacity:1}
+#ptm-pausa canvas{display:block;width:100%;height:100%;pointer-events:none}
+#ptm-root,#ptm-root *,#ptm-carga{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#ptm-ajustes{display:block}
+.ptm-teclas{display:grid;grid-template-columns:minmax(70px,1fr) minmax(0,1.5fr) minmax(0,1.5fr);gap:10px;align-items:center;margin-top:12px;text-align:center}
+.ptm-teclas>span:nth-child(3n+4){text-align:left}
+.ptm-tecla{width:100%;min-width:0;font:inherit;color:var(--text-main,inherit);overflow-wrap:anywhere}
+#ptm-ajustes .ptm-tecla.active-theme{color:#fff}

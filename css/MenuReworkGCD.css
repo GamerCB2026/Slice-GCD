@@ -1,0 +1,753 @@
+/* =====================================================================
+ * Slice GCD V0.9.1 — MenuReworkGCD.css
+ * Nuevo menú principal horizontal con spritemaps de Interfaz/Fondos/Iconos
+ * Animaciones GPU-only (transform/opacity) para CERO LAG.
+ * ===================================================================== */
+
+#main-menu.gcd-rework-active {
+  overflow: hidden;
+}
+
+/* Ocultar el shell antiguo cuando el menú Rework está activo */
+#main-menu.gcd-rework-active .gcd-title,
+#main-menu.gcd-rework-active .gcd-menu-head,
+#main-menu.gcd-rework-active .gcd-list,
+#main-menu.gcd-rework-active .gcd-side,
+#main-menu.gcd-rework-active .gcd-fx,
+#main-menu.gcd-rework-active #gcd-report-btn {
+  display: none !important;
+}
+
+body.gcd-screen-menu .beta-badge {
+  display: none !important;
+}
+
+/* Override del grid antiguo de .gcd-menu para ocupar 100% sin padding */
+#main-menu.gcd-rework-active.gcd-screen-menu .gcd-menu {
+  display: block !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Contenedor principal del nuevo menú horizontal */
+.gcd-rw-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  /* Fallback cuadriculado azul instantáneo antes de cargar Menu.mp4 */
+  background-color: #3f78b8;
+  background-image:
+    linear-gradient(45deg, #4b8dd8 25%, transparent 25%),
+    linear-gradient(-45deg, #4b8dd8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #4b8dd8 75%),
+    linear-gradient(-45deg, transparent 75%, #4b8dd8 75%);
+  background-size: 160px 160px;
+  background-position: 0 0, 0 80px, 80px -80px, -80px 0;
+}
+
+#main-menu.gcd-menu-bg-custom .gcd-rw-stage {
+  background: transparent;
+}
+
+#main-menu.gcd-menu-bg-custom .gcd-rw-bg-video {
+  display: none;
+}
+
+/* Video de fondo cuadriculado azul (Interfaz/Fondos/Menu.mp4) */
+.gcd-rw-bg-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Etiqueta de versión arriba a la izquierda */
+.gcd-rw-version {
+  position: absolute;
+  top: clamp(10px, 2.2vh, 22px);
+  left: clamp(14px, 2vw, 28px);
+  z-index: 4;
+  font-family: "Rowdies", "Outfit", system-ui, sans-serif;
+  font-size: clamp(14px, 2.1vw, 26px);
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 0.01em;
+  text-shadow:
+    -2px -2px 0 rgba(14, 26, 52, 0.85),
+     2px -2px 0 rgba(14, 26, 52, 0.85),
+    -2px  2px 0 rgba(14, 26, 52, 0.85),
+     2px  2px 0 rgba(14, 26, 52, 0.85),
+     0 3px 8px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+/* Capa interactiva del menú */
+.gcd-rw-layout {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+}
+
+/* Botón base con canvas de spritemap */
+.gcd-rw-btn {
+  position: absolute;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  outline: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  will-change: transform, opacity;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gcd-rw-btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+
+.gcd-rw-btn canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+/* Logo SLICE GCD arriba al centro */
+.gcd-rw-logo {
+  top: clamp(6px, 2.2vh, 24px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: clamp(230px, 34vw, 520px);
+  aspect-ratio: 966 / 583;
+  z-index: 3;
+}
+
+/* Dos botones principales en el centro (NEW PROJECT / YOUR PROJECTS) */
+.gcd-rw-main-row {
+  position: absolute;
+  top: 56%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(420px, 73vw, 1180px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(8px, 1.4vw, 22px);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.gcd-rw-main-row .gcd-rw-btn {
+  position: relative;
+  pointer-events: auto;
+  flex: 1 1 0;
+  max-width: 49%;
+}
+
+.gcd-rw-btn-newp {
+  aspect-ratio: 1112 / 564;
+}
+
+.gcd-rw-btn-yourp {
+  aspect-ratio: 1100 / 558;
+}
+
+/* Columnas laterales de 3 íconos (izquierda y derecha) */
+.gcd-rw-col {
+  position: absolute;
+  top: 66%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 2.4vh, 26px);
+  z-index: 4;
+}
+
+.gcd-rw-col-left {
+  left: clamp(14px, 2.6vw, 40px);
+}
+
+.gcd-rw-col-right {
+  right: clamp(14px, 2.6vw, 40px);
+}
+
+.gcd-rw-col .gcd-rw-btn {
+  position: relative;
+  width: clamp(54px, 8.2vw, 116px);
+  height: clamp(54px, 14.5vh, 116px);
+}
+
+.gcd-rw-btn-help { aspect-ratio: 455 / 615; }
+.gcd-rw-btn-config { aspect-ratio: 606 / 603; }
+.gcd-rw-btn-credits { aspect-ratio: 656 / 553; }
+.gcd-rw-btn-report { aspect-ratio: 611 / 608; }
+.gcd-rw-btn-dow { aspect-ratio: 524 / 636; }
+.gcd-rw-btn-len { aspect-ratio: 583 / 587; }
+
+/* Boombox / DJ abajo al centro (asomándose desde el borde inferior como en la referencia) */
+.gcd-rw-dj {
+  left: 50%;
+  bottom: calc(-1 * clamp(6px, 2.0vh, 20px));
+  transform: translateX(-50%);
+  width: clamp(230px, 38vw, 560px);
+  aspect-ratio: 1080 / 417;
+  z-index: 2;
+}
+
+/* ---------- Animaciones de entrada tipo Splash (GPU-only) ---------- */
+@keyframes gcdRwSplashFade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes gcdRwSplashTop {
+  0%   { opacity: 0; transform: translateX(-50%) translateY(-58px) scale(0.76); }
+  68%  { opacity: 1; transform: translateX(-50%) translateY(6px) scale(1.04); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+
+@keyframes gcdRwSplashLeft {
+  0%   { opacity: 0; transform: translateX(-64px) scale(0.78); }
+  68%  { opacity: 1; transform: translateX(6px) scale(1.04); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes gcdRwSplashRight {
+  0%   { opacity: 0; transform: translateX(64px) scale(0.78); }
+  68%  { opacity: 1; transform: translateX(-6px) scale(1.04); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes gcdRwSplashBottom {
+  0%   { opacity: 0; transform: translateX(-50%) translateY(72px) scale(0.88); }
+  68%  { opacity: 1; transform: translateX(-50%) translateY(-6px) scale(1.03); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+
+@keyframes gcdRwSplashVersion {
+  0%   { opacity: 0; transform: translateX(-24px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+.gcd-rw-stage.is-splashing .gcd-rw-bg-video {
+  animation: gcdRwSplashFade 0.35s ease-out both;
+}
+
+.gcd-rw-stage.is-splashing .gcd-rw-version {
+  animation: gcdRwSplashVersion 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.05s both;
+}
+
+.gcd-rw-stage.is-splashing .gcd-rw-logo {
+  animation: gcdRwSplashTop 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.gcd-rw-stage.is-splashing .gcd-rw-btn-newp {
+  animation: gcdRwSplashLeft 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+
+.gcd-rw-stage.is-splashing .gcd-rw-btn-yourp {
+  animation: gcdRwSplashRight 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
+}
+
+.gcd-rw-stage.is-splashing .gcd-rw-col-left .gcd-rw-btn:nth-child(1) {
+  animation: gcdRwSplashLeft 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+.gcd-rw-stage.is-splashing .gcd-rw-col-left .gcd-rw-btn:nth-child(2) {
+  animation: gcdRwSplashLeft 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.31s both;
+}
+.gcd-rw-stage.is-splashing .gcd-rw-col-left .gcd-rw-btn:nth-child(3) {
+  animation: gcdRwSplashLeft 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.38s both;
+}
+
+.gcd-rw-stage.is-splashing .gcd-rw-col-right .gcd-rw-btn:nth-child(1) {
+  animation: gcdRwSplashRight 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+.gcd-rw-stage.is-splashing .gcd-rw-col-right .gcd-rw-btn:nth-child(2) {
+  animation: gcdRwSplashRight 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.31s both;
+}
+.gcd-rw-stage.is-splashing .gcd-rw-col-right .gcd-rw-btn:nth-child(3) {
+  animation: gcdRwSplashRight 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.38s both;
+}
+
+.gcd-rw-stage.is-splashing .gcd-rw-dj {
+  animation: gcdRwSplashBottom 0.56s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+}
+
+/* ---------- Modal selector limpio para New Project / Your Projects ---------- */
+.gcd-rw-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 13, 28, 0.68);
+  padding: 16px;
+}
+
+.gcd-rw-picker.active {
+  display: flex;
+  animation: gcdRwSplashFade 0.16s ease-out both;
+}
+
+.gcd-rw-picker-box {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: #171b2e;
+  border: 3px solid #ffffff;
+  border-radius: 20px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  padding: 18px 20px 20px;
+  color: #ffffff;
+  font-family: "Outfit", system-ui, sans-serif;
+}
+
+.gcd-rw-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.gcd-rw-picker-title {
+  margin: 0;
+  font-family: "Rowdies", "Outfit", system-ui, sans-serif;
+  font-size: clamp(18px, 2.3vw, 24px);
+  letter-spacing: 0.01em;
+}
+
+.gcd-rw-picker-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 18px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.gcd-rw-picker-close:hover {
+  background: rgba(255, 255, 255, 0.22);
+  transform: scale(1.06);
+}
+
+.gcd-rw-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 12px;
+}
+
+.gcd-rw-editor-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.gcd-rw-editor-card:hover {
+  transform: translateY(-2px) scale(1.02);
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--ed-accent, #7cb4ff);
+}
+
+.gcd-rw-editor-card:active {
+  transform: scale(0.98);
+}
+
+.gcd-rw-editor-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--ed-accent, #5a8ef5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 6px;
+}
+
+.gcd-rw-editor-ico img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.gcd-rw-editor-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gcd-rw-editor-name {
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.15;
+}
+
+.gcd-rw-editor-sub {
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+/* Permitir abrir #help-window por encima del menú cuando se toca "?" */
+#help-window.active {
+  z-index: 9500 !important;
+}
+
+/* Pantallas horizontales compactas (celulares en horizontal) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .gcd-rw-logo {
+    top: 4px;
+    width: clamp(170px, 28vw, 320px);
+  }
+  .gcd-rw-main-row {
+    top: 56%;
+    width: clamp(320px, 68vw, 760px);
+  }
+  .gcd-rw-col {
+    top: 58%;
+    gap: 8px;
+  }
+  .gcd-rw-col .gcd-rw-btn {
+    width: clamp(44px, 7vw, 72px);
+    height: clamp(44px, 18vh, 72px);
+  }
+  .gcd-rw-dj {
+    width: clamp(180px, 32vw, 340px);
+    bottom: -18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gcd-rw-stage.is-splashing * {
+    animation: none !important;
+  }
+}
+
+/* V0.9.1: nunca dejar botones invisibles si la animación splash se interrumpe */
+.gcd-rw-btn,
+.gcd-rw-logo,
+.gcd-rw-dj,
+.gcd-rw-version {
+  opacity: 1;
+}
+.gcd-rw-stage:not(.is-splashing) .gcd-rw-btn,
+.gcd-rw-stage:not(.is-splashing) .gcd-rw-version {
+  opacity: 1;
+}
+
+
+/* ---------- Apartados New Project / Your Projects / carga ---------- */
+.gcd-rw-vista {
+  position: fixed;
+  inset: 0;
+  z-index: 8600;
+  display: flex;
+  flex-direction: column;
+  background:
+    linear-gradient(45deg, #4b8dd8 25%, transparent 25%),
+    linear-gradient(-45deg, #4b8dd8 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #4b8dd8 75%),
+    linear-gradient(-45deg, transparent 75%, #4b8dd8 75%),
+    #3f78b8;
+  background-size: 140px 140px;
+  background-position: 0 0, 0 70px, 70px -70px, -70px 0;
+  color: #fff;
+  font-family: "Outfit", system-ui, sans-serif;
+  padding: clamp(8px, 2vh, 22px) clamp(10px, 2.4vw, 32px);
+  overflow: auto;
+}
+.gcd-rw-vista[hidden] { display: none !important; }
+.gcd-rw-vista-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: clamp(8px, 2vh, 18px);
+}
+.gcd-rw-vista-head h2 {
+  margin: 0;
+  font-family: "Rowdies", "Outfit", sans-serif;
+  font-size: clamp(18px, 3.4vh, 34px);
+  text-shadow: 2px 2px 0 rgba(10, 24, 48, .55);
+}
+.gcd-rw-vista-back,
+.gcd-rw-drop-acc button,
+.gcd-rw-mod-acc button,
+.gcd-rw-mod > button,
+.gcd-rw-panel-box button {
+  border: 2px solid #fff;
+  background: #2d5f9e;
+  color: #fff;
+  border-radius: 12px;
+  padding: 8px 14px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 40px;
+}
+.gcd-rw-drop {
+  flex: 1;
+  min-height: 0;
+  margin: 0 auto;
+  width: min(920px, 100%);
+  border: 4px dashed rgba(255,255,255,.85);
+  border-radius: 28px;
+  background: rgba(18, 42, 82, .28);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1.6vh, 16px);
+  cursor: pointer;
+}
+.gcd-rw-drop.sobre { background: rgba(255,255,255,.16); }
+.gcd-rw-drop-plus {
+  font-family: "Rowdies", sans-serif;
+  font-size: clamp(54px, 16vh, 140px);
+  line-height: .9;
+}
+.gcd-rw-drop-txt {
+  font-family: "Rowdies", "Outfit", sans-serif;
+  font-size: clamp(16px, 4.2vh, 36px);
+  text-align: center;
+  padding: 0 12px;
+}
+.gcd-rw-drop-acc { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.gcd-rw-carga {
+  margin: auto;
+  width: min(640px, 92%);
+  text-align: center;
+}
+.gcd-rw-carga-txt { font-size: clamp(16px, 3.4vh, 26px); margin-bottom: 14px; font-weight: 700; }
+.gcd-rw-carga-barra {
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(0,0,0,.28);
+  overflow: hidden;
+  border: 2px solid #fff;
+}
+.gcd-rw-carga-barra span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: #fff;
+  transition: transform .12s linear;
+}
+.gcd-rw-mods { display: flex; flex-direction: column; gap: 10px; width: min(980px, 100%); margin: 0 auto; }
+.gcd-rw-mod {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(12, 32, 68, .42);
+  border: 2px solid rgba(255,255,255,.7);
+}
+.gcd-rw-mod-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.gcd-rw-mod-info strong { font-size: clamp(15px, 2.6vh, 22px); }
+.gcd-rw-mod-info span { opacity: .9; font-size: clamp(12px, 2vh, 15px); }
+.gcd-rw-mod-acc { display: flex; gap: 8px; flex-shrink: 0; }
+.gcd-rw-vacio { text-align: center; font-size: clamp(15px, 3vh, 22px); margin-top: 12vh; }
+
+/* Nunca mostrar las listas moradas viejas de proyectos */
+#main-menu.gcd-rework-active #panel-recientes,
+#main-menu.gcd-rework-active #panel-stage,
+#main-menu.gcd-rework-active #panel-anim,
+#main-menu.gcd-rework-active #panel-cam,
+#main-menu.gcd-rework-active #panel-shd {
+  display: none !important;
+}
+
+/* ---------- Barra inferior de editores ---------- */
+.gcd-rw-barra {
+  position: fixed;
+  left: 50%;
+  bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 12000;
+  display: flex;
+  gap: 6px;
+  max-width: min(96vw, 1100px);
+  overflow-x: auto;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(12, 28, 58, .88);
+  border: 2px solid rgba(255,255,255,.75);
+  -webkit-overflow-scrolling: touch;
+}
+.gcd-rw-barra[hidden] { display: none !important; }
+.gcd-rw-barra button {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  min-height: 36px;
+  background: #3d74b8;
+  color: #fff;
+  font: 700 13px "Outfit", system-ui, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gcd-rw-barra button.activo { background: #fff; color: #1c3f70; }
+.gcd-rw-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 12100;
+  background: rgba(6, 14, 30, .55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.gcd-rw-panel-box {
+  width: min(760px, 96vw);
+  max-height: 86vh;
+  overflow: auto;
+  background: #1d4d86;
+  border: 3px solid #fff;
+  border-radius: 18px;
+  padding: 14px;
+  color: #fff;
+}
+.gcd-rw-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  z-index: 9000;
+  background: #10243f;
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 10px;
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .gcd-rw-logo { width: clamp(140px, 26vw, 280px); }
+  .gcd-rw-main-row {
+    top: 58%;
+    width: min(72vw, 640px);
+  }
+  .gcd-rw-col { top: 60%; gap: 6px; }
+  .gcd-rw-col .gcd-rw-btn {
+    width: clamp(40px, 11vh, 64px);
+    height: clamp(40px, 16vh, 64px);
+  }
+  .gcd-rw-dj { width: clamp(150px, 30vw, 280px); }
+  .gcd-rw-drop { border-radius: 18px; }
+  .gcd-rw-barra button { padding: 6px 8px; font-size: 12px; min-height: 34px; }
+}
+
+.gcd-rw-barra button[data-ed="ocultar"] {
+  background: transparent;
+  border: 1px solid rgba(255,255,255,.45);
+  padding: 6px 8px;
+  font-size: 12px;
+  opacity: .9;
+}
+.gcd-rw-barra-tab {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 12000;
+  width: 46px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background: rgba(12, 28, 58, .82);
+  color: #fff;
+  font: 700 10px/16px "Outfit", system-ui, sans-serif;
+  cursor: pointer;
+}
+.gcd-rw-barra-tab[hidden] { display: none !important; }
+.gcd-rw-sel-box { width: min(980px, 96vw); }
+.gcd-rw-sel-sec {
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(8, 24, 48, .35);
+}
+.gcd-rw-sel-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.gcd-rw-sel-h h3 { margin: 0; font: 800 16px "Outfit", system-ui, sans-serif; }
+.gcd-rw-sel-h button,
+.gcd-rw-sel-sec button {
+  border: 0;
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: #3d74b8;
+  color: #fff;
+  font: 700 13px "Outfit", system-ui, sans-serif;
+  cursor: pointer;
+}
+.gcd-rw-sel-vacio { margin: 4px 0; opacity: .85; font-size: 13px; }
+@media (max-height: 500px) and (orientation: landscape) {
+  .gcd-rw-sel-box { max-height: 92vh; }
+  .gcd-rw-sel-sec { margin-top: 6px; padding: 6px; }
+  .gcd-rw-barra { max-width: 98vw; }
+}
+
+.gcd-rw-sel-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.gcd-rw-sel-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #3d74b8;
+  color: #fff;
+  font: 800 16px "Outfit", system-ui, sans-serif;
+  cursor: pointer;
+}
+.gcd-rw-vista-head { display: flex; align-items: center; gap: 8px; }
+.gcd-rw-vista-head h2 { flex: 1; }
+@media (max-height: 500px) and (orientation: landscape) {
+  .gcd-rw-sel-item { padding: 8px 12px; font-size: 14px; }
+}

@@ -98,3 +98,10 @@ html.gcd-reproduciendo .gcd-nav-copo {
 @media (max-width: 600px) {
   #gcd-navidad-btn { margin-top: 10px; padding: 8px 15px; font-size: 12px; }
 }
+
+/* V0.9.1: botón y luces de Navidad ocultos */
+#gcd-navidad-btn,
+.gcd-nav-luces,
+.gcd-nav-nieve {
+  display: none !important;
+}

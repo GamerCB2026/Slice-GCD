@@ -580,6 +580,16 @@ function actualizarAlturaScroll() {
 }
 
 const GRID_OVERSCAN_GCD = 8;
+function margenVentanaPasosGCD() {
+    const bpm = (currentChartData && currentChartData.bpm > 0) ? currentChartData.bpm : 120;
+    const z = (typeof globalZoomFactor === "number" && globalZoomFactor > 0) ? globalZoomFactor : 1;
+    let beats = 2;
+    if (bpm >= 160) beats += 0.5;
+    if (bpm >= 220) beats += 0.5;
+    if (z >= 1) beats += 0.5;
+    if (beats > 3) beats = 3;
+    return Math.round(beats * 4);
+}
 let _gridColsGCD = {};
 let _gridColOutersGCD = {};
 let _gridEventColGCD = null;
@@ -650,8 +660,8 @@ function peekFilasVentanaGCD() {
     const y0 = (scroll - gridTop) / z;
     const y1 = (scroll + H - gridTop) / z;
     const filas = currentChartData.totalRows || 0;
-    const f0 = Math.max(0, Math.floor(y0 / alturaCelda) - filasGuia - GRID_OVERSCAN_GCD);
-    const f1 = Math.min(filas - 1, Math.ceil(y1 / alturaCelda) - filasGuia + GRID_OVERSCAN_GCD);
+    const f0 = Math.max(0, Math.floor(y0 / alturaCelda) - filasGuia - margenVentanaPasosGCD());
+    const f1 = Math.min(filas - 1, Math.ceil(y1 / alturaCelda) - filasGuia + margenVentanaPasosGCD());
     return [f0, f1];
 }
 
@@ -680,10 +690,13 @@ function pasosCompasGrillaGCD() {
     return { stepsPerBeat, stepsPerMeasure: Math.max(1, beatsPerMeasure * stepsPerBeat) };
 }
 
+const _poolCeldasGCD = [];
 function crearCeldaVirtualGCD(col, f, c, esEvento, stepsPerBeat, stepsPerMeasure) {
     const filasGuia = (typeof FILAS_GUIA_INICIO_GCD === "number") ? FILAS_GUIA_INICIO_GCD : 2;
-    const cell = document.createElement("div");
+    const cell = _poolCeldasGCD.pop() || document.createElement("div");
     cell.className = "grid-cell";
+    cell.removeAttribute("title");
+    while (cell.firstChild) cell.removeChild(cell.firstChild);
     cell.style.position = "absolute";
     cell.style.top = ((f + filasGuia) * alturaCelda) + "px";
     cell.style.left = "0";
@@ -721,19 +734,10 @@ function sincronizarVentanaGrillaGCD(force) {
     const gridTop = H / 2 - filasGuia * alturaCelda * z;
     const y0 = (scroll - gridTop) / z;
     const y1 = (scroll + H - gridTop) / z;
-    let f0 = Math.floor(y0 / alturaCelda) - filasGuia - GRID_OVERSCAN_GCD;
-    let f1 = Math.ceil(y1 / alturaCelda) - filasGuia + GRID_OVERSCAN_GCD;
+    let f0 = Math.floor(y0 / alturaCelda) - filasGuia - margenVentanaPasosGCD();
+    let f1 = Math.ceil(y1 / alturaCelda) - filasGuia + margenVentanaPasosGCD();
     f0 = Math.max(0, f0);
     f1 = Math.min(filas - 1, f1);
-    if (currentChartData.events && typeof duracionEventoStepsGCD === "function") {
-        const evs = currentChartData.events;
-        for (const k in evs) {
-            const f = parseInt(k, 10);
-            if (!Number.isFinite(f) || f >= f0 || f > f1) continue;
-            const d = Math.max(0, Number(duracionEventoStepsGCD(evs[k])) || 0);
-            if (f + d >= f0) f0 = Math.max(0, f);
-        }
-    }
     if (!force && _gridWinGCD.f0 === f0 && _gridWinGCD.f1 === f1 && _gridWinGCD.filas === filas) {
         aplicarOffsetScrollGrillaGCD(workspace);
         return;
@@ -775,7 +779,10 @@ function sincronizarVentanaGrillaGCD(force) {
                 const dash = id.indexOf("-", 5);
                 if (id.indexOf("cell-") === 0 && dash > 5) f = parseInt(id.slice(5, dash), 10);
             }
-            if (!Number.isFinite(f) || f < 0 || !keep.has(f)) el.remove();
+            if (!Number.isFinite(f) || f < 0 || !keep.has(f)) {
+                el.remove();
+                if (_poolCeldasGCD.length < 400) _poolCeldasGCD.push(el);
+            }
             else have.add(f);
         }
         for (let f = f0; f <= f1; f++) {
@@ -803,11 +810,62 @@ function sincronizarVentanaGrillaGCD(force) {
         for (let i = 0; i < nuevosEv.length; i++) pintarFilaEventosGCD(nuevosEv[i]);
     }
     pintarSustainsHuerfanosGCD(f0, f1);
+    pintarColasEventoHuerfanasGCD(f0, f1);
+}
+
+
+function pintarColasEventoHuerfanasGCD(f0, f1) {
+    const inner = _gridEventColGCD;
+    if (!inner) return;
+    inner.querySelectorAll(".event-duration-orphan").forEach((el) => el.remove());
+    if (!currentChartData || !currentChartData.events) return;
+    const winF0 = (typeof f0 === "number") ? f0 : (_gridWinGCD && _gridWinGCD.f0);
+    if (!Number.isFinite(winF0) || winF0 > 1e8) return;
+    const filasGuia = (typeof FILAS_GUIA_INICIO_GCD === "number") ? FILAS_GUIA_INICIO_GCD : 2;
+    const evs = currentChartData.events;
+    const lista = [];
+    for (const k in evs) {
+        const f = parseInt(k, 10);
+        if (!Number.isFinite(f) || f >= winF0) continue;
+        const d = (typeof duracionEventoStepsGCD === "function") ? Math.max(0, Number(duracionEventoStepsGCD(evs[k])) || 0) : 0;
+        if (d > 0 && f + d >= winF0) lista.push({ f, d, k });
+    }
+    lista.forEach((it) => {
+        const tail = document.createElement("div");
+        tail.className = "event-duration-tail event-duration-orphan";
+        tail.style.position = "absolute";
+        tail.style.top = (((it.f + filasGuia) * alturaCelda) + alturaCelda / 2) + "px";
+        tail.style.height = Math.max(4, it.d * alturaCelda) + "px";
+        tail.style.left = "50%";
+        tail.style.marginLeft = "-3px";
+        tail.style.width = "6px";
+        inner.appendChild(tail);
+    });
 }
 
 // Colas de sustain cuya cabeza ya salió por arriba del viewport:
 // se pintan en el inner de la columna (no en la celda) para que el recorte
 // de la ventana deje ver el tramo visible, con la longitud y el color correctos.
+
+let _susCacheNotes = null;
+let _susCacheList = null;
+function listaSustainsGCD(notes) {
+    const out = [];
+    for (const key in notes) {
+        const nota = notes[key];
+        const len = Math.max(0, parseFloat(nota && nota.len) || 0);
+        if (len <= 0) continue;
+        let f;
+        if (typeof partesClaveNotaGCD === "function") f = partesClaveNotaGCD(key).f;
+        else f = parseInt(String(key).split("-")[0], 10);
+        out.push({ key, f, len, fin: f + len });
+    }
+    out.sort((a, b) => a.f - b.f);
+    _susCacheNotes = notes;
+    _susCacheList = out;
+    return out;
+}
+
 function pintarSustainsHuerfanosGCD(f0, f1) {
     const cols = (typeof _gridColsGCD !== "undefined") ? _gridColsGCD : {};
     for (const c in cols) {
@@ -823,9 +881,21 @@ function pintarSustainsHuerfanosGCD(f0, f1) {
     const winF0 = (typeof f0 === "number") ? f0 : (_gridWinGCD && _gridWinGCD.f0);
     const winF1 = (typeof f1 === "number") ? f1 : (_gridWinGCD && _gridWinGCD.f1);
     if (!Number.isFinite(winF0) || !Number.isFinite(winF1) || winF0 > 1e8) return;
-    for (const key in notes) {
+    const sustains = listaSustainsGCD(notes);
+    let maxLen = 0;
+    for (let mi = 0; mi < sustains.length; mi++) if (sustains[mi].len > maxLen) maxLen = sustains[mi].len;
+    let lo = 0, hi = sustains.length;
+    const minStart = winF0 - maxLen;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (sustains[mid].f < minStart) lo = mid + 1;
+        else hi = mid;
+    }
+    for (let si = lo; si < sustains.length; si++) {
+        if (sustains[si].f >= winF0) break;
+        const key = sustains[si].key;
         const nota = notes[key];
-        const len = Math.max(0, parseInt(nota && nota.len, 10) || 0);
+        const len = sustains[si].len;
         if (len <= 0) continue;
         let f, c;
         if (typeof partesClaveNotaGCD === "function") {
@@ -1229,8 +1299,8 @@ function ajustarLongitudNota(dir) {
         claves.forEach((key) => {
             const nota = currentChartData.notes[key];
             if (!nota) return;
-            const lenActual = Math.max(0, parseInt(nota.len, 10) || 0);
-            const len = Math.max(0, lenActual + dir);
+            const lenActual = Math.max(0, parseFloat(nota.len) || 0);
+            const len = Math.max(0, Math.round((lenActual + dir) * 1e6) / 1e6);
             if (len === lenActual) return;
             escribirNotaChart(key, Object.assign({}, nota, { len }));
         });
@@ -1412,6 +1482,7 @@ function actualizarPlaybackFiel() {
 
 function manejarScrollManual() {
     if (!currentChartData) return;
+    if (typeof programarVentanaGrillaGCD === "function") programarVentanaGrillaGCD();
     if (typeof hayAudioCargado === 'function' ? !hayAudioCargado() : !audioInst) return;
     const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     if (ignorarSiguienteScroll || now < ignorarScrollHasta) {

@@ -24,18 +24,15 @@ function resetearFormularios() {
     }
 }
  
-const PORTRAIT_KEY = 'fnf_gcd_portrait_allowed';
-
-function setPortraitMode(enabled) {
-  document.body.classList.toggle('portrait-allowed', !!enabled);
-  localStorage.setItem(PORTRAIT_KEY, enabled ? '1' : '0');
-  document.querySelectorAll('.portrait-select-card').forEach(c => c.classList.remove('active-theme'));
-  const btn = document.getElementById(enabled ? 'portrait-on-btn' : 'portrait-off-btn');
-  if (btn) btn.classList.add('active-theme');
-  if (!enabled) closeMobilePanels();
-  if (typeof reajustarTrasCambioViewport === 'function') {
-    requestAnimationFrame(() => reajustarTrasCambioViewport());
-  }
+// Slice GCD V0.9.1: modo vertical eliminado (solo horizontal).
+function setPortraitMode() {
+  document.body.classList.remove('portrait-allowed');
+  try {
+    localStorage.removeItem('fnf_gcd_portrait_allowed');
+    localStorage.removeItem('gcd_stg_vertical');
+    localStorage.removeItem('gcd-ae-vertical');
+  } catch (e) {}
+  closeMobilePanels();
 }
 
 function toggleMobilePanel(side) {
@@ -49,10 +46,8 @@ function closeMobilePanels() {
   document.body.classList.remove('left-panel-open', 'right-panel-open');
 }
 
-
 function esPortraitPermitidoActivo() {
-  return document.body.classList.contains('portrait-allowed')
-    && window.matchMedia('(orientation: portrait)').matches;
+  return false;
 }
 
 window.onload = function () {
@@ -64,8 +59,7 @@ window.onload = function () {
             if (!e.target.closest(".grid-cell")) deseleccionarNotaActual();
         });
     }
-    const allowed = localStorage.getItem(PORTRAIT_KEY) !== '0';
-    setPortraitMode(allowed);
+    setPortraitMode();
 };
 
 // v098: si ambas voces → enemy=v2 / player=v1; si no → Instrumental en ambos.
@@ -1035,9 +1029,12 @@ function guardarHandoffFNFGCD(paquete) {
 }
 
 async function abrirFNFGCD() {
+    if (window.FnfLauncherGCD && typeof window.FnfLauncherGCD.probarEnFNF === "function") {
+        return window.FnfLauncherGCD.probarEnFNF();
+    }
     if (window.GCDAudio && typeof GCDAudio.pausarPorExterno === "function") GCDAudio.pausarPorExterno();
     document.getElementById("menu-vista-wrapper")?.classList.remove("open");
-    if (!currentChartData) { alert("Abre un chart primero para jugarlo en FNF GCD."); return; }
+    if (!currentChartData) { alert("Abre un chart primero para usar PlayTest."); return; }
     // La pestaña se abre ya (en el clic) para que el navegador no la bloquee.
     const win = window.open("about:blank", "_blank");
     let paquete;

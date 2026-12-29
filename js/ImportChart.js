@@ -1,3 +1,4 @@
+function archivoDesdeBlobSeguro(blob, nombre) { try { return new File([blob], nombre || "cancion.fnfc"); } catch (e) { blob.name = nombre || "cancion.fnfc"; return blob; } }
 // Toda la importacion de charts (.fnfc, JSON y proyectos archivados) vive aqui.
 
 function mostrarModalImportacion() {
@@ -198,7 +199,7 @@ function pintarNotasActuales() {
 		const circulo = document.createElement("div");
 		circulo.className = `grid-note-circle note-col-${c % 4}`;
 		cell.appendChild(circulo);
-		const len = Math.max(0, parseInt(notes[key].len, 10) || 0);
+		const len = Math.max(0, parseFloat(notes[key].len) || 0);
 		if (len > 0) {
 			const line = document.createElement("div");
 			line.className = "sustain-line sustain-col-" + (c % 4);
@@ -251,13 +252,17 @@ function agregarNotaImportada(notes, timeMs, lane, sustainMs, stepMs, extra) {
 	const usaTC = tcs && tcs.length > 1 && typeof msAStepListaGCD === "function";
 	const exacto = usaTC ? msAStepListaGCD(time, tcs, extra.bpm) : (time / stepMs);
 	const row = Math.max(0, Math.round(exacto));
+	// Sustain exacto en pasos (puede ser fraccionario, p. ej. 1.5): antes se redondeaba
+	// al paso entero y las colas de medio paso salían más largas y el export cambiaba "l".
 	let len;
 	if (usaTC) {
 		const fin = msAStepListaGCD(time + (parseFloat(sustainMs) || 0), tcs, extra.bpm);
-		len = Math.max(0, Math.round((fin - exacto) * 1000) / 1000);
+		len = Math.max(0, fin - exacto);
 	} else {
-		len = Math.max(0, Math.round((parseFloat(sustainMs) || 0) / stepMs));
+		len = Math.max(0, (parseFloat(sustainMs) || 0) / stepMs);
 	}
+	len = Math.round(len * 1e6) / 1e6;
+	if (Math.abs(len - Math.round(len)) < 1e-4) len = Math.round(len);
 	const nota = { len: len };
 	// V0.8.2k: una flecha fuera de la casilla (Modo Libre / otro editor) conserva su tiempo exacto.
 	const off = typeof offsetLibreDesdeTiempo === "function" ? offsetLibreDesdeTiempo(exacto, row) : 0;
@@ -1113,7 +1118,35 @@ async function procesarArchivoFNFC(input) {
 			return;
 		}
 
-		const data = JSON.parse(await file.text());
+		const cabeza = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+		if (cabeza[0] === 0x50 && cabeza[1] === 0x4b) {
+			const zipPk = await JSZip.loadAsync(file);
+			let interno = null, chartPk = null, metaPk = null;
+			zipPk.forEach((rel, entry) => {
+				if (entry.dir) return;
+				const b = rel.split("/").pop().toLowerCase();
+				if (!interno && /\.(fnfc|zip)$/.test(b)) interno = entry;
+				if (!chartPk && /\.json$/.test(b) && b.includes("chart") && !/-chart-/.test(b)) chartPk = entry;
+				if (!metaPk && /\.json$/.test(b) && b.includes("metadata") && !/-metadata-/.test(b)) metaPk = entry;
+			});
+			if (interno && !chartPk) {
+				await procesarArchivoFNFC({ files: [archivoDesdeBlobSeguro(await interno.async("blob"), interno.name.split("/").pop())], value: "" });
+				return;
+			}
+			if (chartPk) {
+				const chartJsonPk = JSON.parse(await chartPk.async("string"));
+				let metaJsonPk = {};
+				if (metaPk) { try { metaJsonPk = JSON.parse(await metaPk.async("string")); } catch (e) { metaJsonPk = {}; } }
+				const dataPk = (typeof cargarMetadatosImportados === "function") ? Object.assign({}, chartJsonPk, cargarMetadatosImportados(metaJsonPk, chartJsonPk)) : chartJsonPk;
+				if (metaJsonPk.songName) dataPk.songName = metaJsonPk.songName;
+				if (!abrirChartEnEditor(dataPk, true)) alert("Archivo .fnfc invalido.");
+				return;
+			}
+			alert("Archivo .fnfc invalido.");
+			return;
+		}
+		let data;
+		try { data = JSON.parse(await file.text()); } catch (e) { alert("Archivo .fnfc invalido."); return; }
 		if (!abrirChartEnEditor(data)) {
 			alert("Archivo .fnfc invalido.");
 		} else {

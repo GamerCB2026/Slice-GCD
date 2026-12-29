@@ -239,7 +239,7 @@ function tipoArchivoPersonaje(archivo) {
     const ext = extensionArchivo(archivo.name);
     if (ext === "json") return "json";
     if (ext === "xml") return "xml";
-    if (["png", "webp", "jpg", "jpeg", "astc", "ktx", "ktx2"].includes(ext)) return "png";
+    if (["png", "webp", "jpg", "jpeg", "astc", "ktx", "ktx2", "dbb", "dds"].includes(ext)) return "png";
     const mime = String(archivo.type || "");
     if (mime.includes("json")) return "json";
     if (mime.includes("xml")) return "xml";
@@ -259,6 +259,26 @@ function escaparHTMLPersonaje(texto) {
 // "shared:characters/bf-death" -> "characters/bf-death"
 function rutaBaseFuente(ruta) {
     return String(ruta || "").trim().replace(/^[a-z0-9_-]+:(?!\/)/i, "").replace(/\\/g, "/").replace(/\.(xml|png|astc|ktx2?|json)$/i, "").replace(/\/+$/, "");
+}
+
+
+function rutaArchivoPersonaje(f) {
+    return String((f && (f._gcdRuta || f.webkitRelativePath || f.name)) || "").replace(/\\/g, "/");
+}
+function carpetaArchivoPersonaje(f) {
+    const r = rutaArchivoPersonaje(f).toLowerCase();
+    const i = r.lastIndexOf("/");
+    return i >= 0 ? r.slice(0, i) : "";
+}
+function carpetaCoincideFuente(carpeta, fuente) {
+    const ruta = rutaBaseFuente(fuente && (fuente.ruta || fuente.clave) || "").toLowerCase();
+    if (!carpeta || !ruta) return false;
+    if (carpeta === ruta || carpeta.endsWith("/" + ruta)) return true;
+    const hoja = ruta.split("/").filter(Boolean).pop();
+    return !!hoja && (carpeta === hoja || carpeta.endsWith("/" + hoja));
+}
+function entradasDeFuentePorCarpeta(entradas, fuente) {
+    return entradas.filter((e) => carpetaCoincideFuente(carpetaArchivoPersonaje(e.file), fuente));
 }
 
 function claveFuente(ruta) {
@@ -540,6 +560,38 @@ function cargarImagenPersonaje(archivo) {
 }
 
 
+// Atlas exportados como "__BTA_TEMP_SPRITEMAP_PACKED_SYMBOL" (mom-car, gf-christmas):
+// cada pose es un símbolo colocado en la línea de tiempo raíz con su propia matriz
+// y una etiqueta con el mismo nombre. Si la animación es de tipo "symbol", el símbolo
+// solo se dibuja en coordenadas locales y pierde esa colocación, así que cada pose
+// aparece en otro sitio. En ese caso se usa el tramo etiquetado de la raíz (con la
+// colocación), conservando los índices elegidos.
+function atlasSimboloEnRaizEmpaquetada(modelo, anim, hallada) {
+    if (!hallada || hallada.via !== "simbolo" || !modelo || !modelo.principal) return null;
+    if (hallada.timeline === modelo.principal) return null;
+    if (String(modelo.nombre || "") !== "__BTA_TEMP_SPRITEMAP_PACKED_SYMBOL") return null;
+    const prefijo = String(anim.prefijo ?? "").replace(/\s+$/, "");
+    const enRaiz = atlasEtiquetaEnTimeline(modelo.principal, prefijo);
+    if (!enRaiz || !enRaiz.length) return null;
+    // La etiqueta debe contener precisamente ese símbolo.
+    let contiene = false;
+    modelo.principal.capas.forEach((capa) => {
+        const k = capa.en[enRaiz[0]];
+        if (k === undefined) return;
+        capa.frames[k].elementos.forEach((el) => { if (el.tipo === "simbolo" && el.sn === prefijo) contiene = true; });
+    });
+    if (!contiene) return null;
+    const indices = Array.isArray(anim.indices) ? anim.indices : [];
+    let frames;
+    if (indices.length) {
+        frames = indices.map((i) => enRaiz[i]).filter((f) => f !== undefined);
+        if (!frames.length) return null;
+    } else {
+        frames = enRaiz.slice();
+    }
+    return { timeline: modelo.principal, frames, via: "label" };
+}
+
 // Une JSON + recursos de cada fuente en un personaje listo para dibujar.
 // recursos[clave] = { tipo: "sparrow", atlas, img } | { tipo: "atlas", modelo }
 function construirPersonaje(desc, recursos) {
@@ -565,8 +617,16 @@ function construirPersonaje(desc, recursos) {
             flipX: a.flipX
         };
         if (r && r.tipo === "atlas") {
-            const hallada = atlasBuscarAnimacion(r.modelo, a);
+            let hallada = atlasBuscarAnimacion(r.modelo, a);
             if (hallada && hallada.frames.length) {
+                const enRaiz = atlasSimboloEnRaizEmpaquetada(r.modelo, a, hallada);
+                if (enRaiz) {
+                    hallada = enRaiz;
+                    // La colocación en la raíz ya deja cada pose en su sitio; los offsets
+                    // de estas animaciones están pensados para el símbolo suelto y, aplicados
+                    // encima, vuelven a desplazar la pose.
+                    base.off = [0, 0];
+                }
                 animaciones.set(a.nombre, Object.assign(base, { tipo: "atlas", modelo: r.modelo, timeline: hallada.timeline, frames: hallada.frames, bounds: [] }));
                 return;
             }
@@ -783,10 +843,10 @@ function emparejarPngsAtlas(d) {
     d.spritemaps.forEach((s) => {
         if (s.png) return;
         const esperado = String(s.sm.imagen || "").split("/").pop().toLowerCase();
-        const sinExt = (x) => x.replace(/\.(png|astc|ktx2?|webp|jpe?g)$/i, ""); // spritemap1.png ↔ spritemap1.astc
-        const baseJson = s.nombre.replace(/\.[^.]+$/, "").toLowerCase();
+        const sinExt = (x) => x.replace(/\.(png|astc|ktx2?|webp|jpe?g|dbb|dds)$/i, ""); // spritemap1.png ↔ spritemap1.astc
+        const baseJson = s.nombre.split(/[\\/]/).pop().replace(/\.[^.]+$/, "").toLowerCase();
         const i = d.pngs.findIndex((p) => {
-            const n = String(p.name || "").toLowerCase();
+            const n = String(p.name || "").split(/[\\/]/).pop().toLowerCase();
             return (esperado && (n === esperado || sinExt(n) === sinExt(esperado))) || n.replace(/\.[^.]+$/, "") === baseJson;
         });
         if (i >= 0) s.png = d.pngs.splice(i, 1)[0];
@@ -852,7 +912,8 @@ async function absorberExtras(imp, entradas, claveDestino) {
     const sinUsar = [];
     for (const e of entradas) {
         if (e.tipo === "xml" || e.tipo === "png") {
-            const f = extras.find((x) => x.tipo === "sparrow" && x.nombre.toLowerCase() === e.base);
+            const f = extras.find((x) => x.tipo === "sparrow" && carpetaCoincideFuente(carpetaArchivoPersonaje(e.file), x))
+                || extras.find((x) => x.tipo === "sparrow" && x.nombre.toLowerCase() === e.base);
             if (f) {
                 if (e.tipo === "xml") await asignarXmlSparrow(imp, f, e);
                 else imp.datos[f.clave].png = e.file;
@@ -862,6 +923,18 @@ async function absorberExtras(imp, entradas, claveDestino) {
         sinUsar.push(e);
     }
     const delAtlas = sinUsar.filter(esArchivoDeAtlas);
+    const animsExtra = delAtlas.filter((e) => e.clase === "animation");
+    if (animsExtra.length > 1 || (delAtlas.length && extras.some((f) => f.tipo === "atlas"))) {
+        let asigno = false;
+        for (const f of extras.filter((x) => x.tipo === "atlas")) {
+            const grupo = entradasDeFuentePorCarpeta(sinUsar.filter((e) => esArchivoDeAtlas(e) || e.tipo === "png"), f);
+            if (!grupo.length) continue;
+            absorberAtlasFuente(imp, f, grupo);
+            grupo.forEach((e) => { const i = sinUsar.indexOf(e); if (i >= 0) sinUsar.splice(i, 1); });
+            asigno = true;
+        }
+        if (asigno) return sinUsar;
+    }
     if (delAtlas.length) {
         const pendientes = extras.filter((f) => f.tipo === "atlas" && !estadoFuenteImport(imp, f).completa);
         const anims = delAtlas.filter((e) => e.clase === "animation");
@@ -923,7 +996,8 @@ async function asignarArchivosImport(imp, entradas, claveDestino) {
                 imp.paso = 2;
                 continue;
             }
-            const xml = elegirPorNombre(pend.filter((e) => e.tipo === "xml"), principal);
+            const xmlsPend = pend.filter((e) => e.tipo === "xml");
+            const xml = (xmlsPend.length > 1 && entradasDeFuentePorCarpeta(xmlsPend, principal)[0]) || elegirPorNombre(xmlsPend, principal);
             if (!xml) {
                 if (pend.some(esArchivoDeAtlas)) throw new Error(`Este personaje es "${imp.desc.renderType}": aquí va el XML + PNG, no un Animate Atlas.`);
                 break;
@@ -936,7 +1010,9 @@ async function asignarArchivosImport(imp, entradas, claveDestino) {
             continue;
         }
         if (paso.tipo === "png") {
-            const png = elegirPorNombre(pend.filter((e) => e.tipo === "png"), principal);
+            const pngsPend = pend.filter((e) => e.tipo === "png");
+            const pngCarpeta = datos.xml && entradasDeFuentePorCarpeta(pngsPend, principal)[0];
+            const png = pngCarpeta || elegirPorNombre(pngsPend, principal);
             if (!png) break;
             datos.png = png.file;
             imp.pngNombre = png.nombre;
@@ -958,14 +1034,20 @@ async function asignarArchivosImport(imp, entradas, claveDestino) {
             const anims = delAtlas.filter((e) => e.clase === "animation");
             let paraPrincipal = delAtlas;
             if (anims.length > 1 && imp.flujo === "multiatlas") {
-                const propio = anims.find((e) => {
-                    try {
-                        const m = atlasParsearAnimacion(e.data);
-                        return imp.desc.animaciones.some((a) => a.fuente === principal.clave && atlasBuscarAnimacion(m, a));
-                    } catch (err) { return false; }
-                });
-                if (!propio) throw new Error("Ninguno de los Animation.json tiene las animaciones del atlas principal.");
-                paraPrincipal = [propio].concat(delAtlas.filter((e) => e.clase !== "animation"));
+                const porCarpeta = entradasDeFuentePorCarpeta(delAtlas, principal);
+                if (porCarpeta.some((e) => e.clase === "animation")) {
+                    paraPrincipal = porCarpeta;
+                } else {
+                    const propio = anims.find((e) => {
+                        try {
+                            const m = atlasParsearAnimacion(e.data);
+                            return imp.desc.animaciones.some((a) => a.fuente === principal.clave && atlasBuscarAnimacion(m, a));
+                        } catch (err) { return false; }
+                    });
+                    if (!propio) throw new Error("Ninguno de los Animation.json tiene las animaciones del atlas principal.");
+                    const carpetaPropio = carpetaArchivoPersonaje(propio.file);
+                    paraPrincipal = carpetaPropio ? delAtlas.filter((e) => carpetaArchivoPersonaje(e.file) === carpetaPropio) : [propio];
+                }
             }
             absorberAtlasFuente(imp, principal, paraPrincipal);
             absorbio = true;
@@ -1461,6 +1543,139 @@ function limpiarCanvasPersonaje(lado) {
     }
 }
 
+const SIN_ENCAJE = [0, 0];
+// Ajuste mínimo de un eje para que [inicio, inicio+tam] quede dentro de [0, limite].
+// Si el frame es más grande que el cuadro en ese eje, se centra.
+function ajusteEjeEncaje(inicio, tam, limite) {
+    if (tam > limite) return (limite - tam) / 2 - inicio;
+    if (inicio < 0) return -inicio;
+    if (inicio + tam > limite) return limite - (inicio + tam);
+    return 0;
+}
+
+const cacheEncajePersonajes = new WeakMap();
+
+function analizarEncajeAnimacion(p, anim, flip, vista, ancho, alto) {
+    const a = vista.ajuste;
+    const ejes = [0, 1].map(() => ({ lo: -Infinity, hi: Infinity, fuera: false, grandes: [] }));
+    for (let i = 0; i < anim.frames.length; i++) {
+        const f = anim.frames[i];
+        if (f === undefined || f === null) continue;
+        const r = anim.tipo === "atlas" ? rectFrameAtlas(p, anim, i, flip) : rectFramePersonaje(p, anim, f, flip);
+        if (!r) continue;
+        [[vista.x + r.x * a, r.w * a, ancho], [vista.y + r.y * a, r.h * a, alto]].forEach(([pos, tam, limite], eje) => {
+            const d = ejes[eje];
+            if (pos < -0.001 || pos + tam > limite + 0.001) d.fuera = true;
+            if (tam > limite + 0.001) {
+                d.grandes.push({ i, c: ajusteEjeEncaje(pos, tam, limite) / a });
+            } else {
+                d.lo = Math.max(d.lo, -pos);
+                d.hi = Math.min(d.hi, limite - (pos + tam));
+            }
+        });
+    }
+    return { anim, flip, ejes };
+}
+
+function crearCorreccionAnimacion(datos, vista) {
+    const a = vista.ajuste;
+    const c = [0, 0];
+    let especiales = null;
+    datos.ejes.forEach((d, eje) => {
+        if (!d.fuera) return;
+        if (d.lo !== -Infinity) {
+            let ajuste;
+            if (d.lo <= d.hi + 0.001) ajuste = d.lo > 0 ? d.lo : (d.hi < 0 ? d.hi : 0);
+            // Si ningún desplazamiento común contiene todos los frames normales,
+            // se usa uno fijo que reparte por igual lo que queda fuera.
+            else ajuste = (d.lo + d.hi) / 2;
+            c[eje] = ajuste / a;
+        }
+        d.grandes.forEach(({ i, c: centrado }) => {
+            if (!especiales) especiales = new Map();
+            if (!especiales.has(i)) especiales.set(i, null);
+            especiales.set(i, especiales.get(i) || [0, 0]);
+            especiales.get(i)[eje] = centrado;
+        });
+    });
+    if (especiales) {
+        // Completar el otro eje con el desplazamiento común de la animación.
+        especiales.forEach((valor, i) => {
+            datos.ejes.forEach((d, eje) => {
+                if (!d.grandes.some((g) => g.i === i)) valor[eje] = c[eje];
+            });
+        });
+    }
+    return { flip: datos.flip, c: (c[0] || c[1]) ? c : SIN_ENCAJE, especiales };
+}
+
+// Un desplazamiento común por animación. Las animaciones con offsets parecidos
+// se agrupan; si caben en el cuadro conservan exactamente sus offsets originales.
+function calcularEncajePersonaje(estado, ancho, alto) {
+    const p = estado.personaje;
+    const vista = estado.vista;
+    const a = vista.ajuste;
+    const resultado = new Map();
+    const grupos = [];
+    const orden = new Set();
+    animacionesDeAjuste(p).forEach((n) => {
+        const anim = p.animaciones.get(n);
+        if (anim) orden.add(anim);
+    });
+    p.animaciones.forEach((anim) => orden.add(anim));
+
+    // Diferencia de hasta un 15 % del cuadro respecto a la primera animación del grupo.
+    const umbralX = ancho * 0.15;
+    const umbralY = alto * 0.15;
+    orden.forEach((anim) => {
+        let grupo = grupos.find((g) =>
+            Math.abs(anim.off[0] - g.base.off[0]) * a <= umbralX &&
+            Math.abs(anim.off[1] - g.base.off[1]) * a <= umbralY);
+        if (!grupo) {
+            grupo = { base: anim, miembros: [] };
+            grupos.push(grupo);
+        }
+        grupo.miembros.push(analizarEncajeAnimacion(p, anim, flipEfectivo(estado, anim), vista, ancho, alto));
+    });
+
+    grupos.forEach((grupo) => {
+        const grupoDentro = grupo.miembros.every((d) => !d.ejes[0].fuera && !d.ejes[1].fuera);
+        grupo.miembros.forEach((d) => {
+            resultado.set(d.anim, grupoDentro
+                ? { flip: d.flip, c: SIN_ENCAJE, especiales: null }
+                : crearCorreccionAnimacion(d, vista));
+        });
+    });
+    return resultado;
+}
+
+// Se calcula una vez por personaje, espejo y tamaño/encuadre del cuadro.
+function correccionEncajePersonaje(lado, anim, indice, flip, r) {
+    if (!r) return null;
+    const estado = personajesGCD[lado];
+    const p = estado.personaje;
+    const vista = estado.vista;
+    const canvas = document.getElementById("char-canvas-" + lado);
+    if (!p || !vista || !canvas || !(vista.ajuste > 0)) return null;
+    const ancho = canvas.clientWidth || 1;
+    const alto = canvas.clientHeight || 1;
+    const clave = ancho + "x" + alto + "|" + vista.ajuste + "|" + vista.x + "|" + vista.y + "|" +
+        p.escala + "|" + p.flipX + "|" + estado.flipUsuario + "|" + p.ejeAtlas + "|" + p.animaciones.size;
+    let cache = cacheEncajePersonajes.get(estado);
+    if (!cache || cache.p !== p || cache.clave !== clave) {
+        cache = { p, clave, datos: calcularEncajePersonaje(estado, ancho, alto) };
+        cacheEncajePersonajes.set(estado, cache);
+    }
+    let d = cache.datos.get(anim);
+    if (d && d.flip !== flip) {
+        if (!d.otro) d.otro = crearCorreccionAnimacion(analizarEncajeAnimacion(p, anim, flip, vista, ancho, alto), vista);
+        d = d.otro;
+    }
+    if (!d) return null;
+    const c = (d.especiales && d.especiales.get(indice)) || d.c;
+    return (c[0] || c[1]) ? c : null;
+}
+
 function dibujarPersonaje(lado) {
     const estado = personajesGCD[lado];
     const p = estado.personaje;
@@ -1492,17 +1707,22 @@ function dibujarPersonaje(lado) {
     const flip = flipEfectivo(estado, anim);
     const k = dpr * vista.ajuste;
     const s = p.escala;
+    const _hxcOv = (window.HxcVisualAnalyzer && p) ? window.HxcVisualAnalyzer.obtenerOverridesPersonaje(p.nombre) : null;
+    ctx.globalAlpha = (_hxcOv && typeof _hxcOv.alpha === "number") ? _hxcOv.alpha : 1;
     ctx.imageSmoothingEnabled = !p.isPixel;
+    const enc = correccionEncajePersonaje(lado, anim, indice, flip,
+        anim.tipo === "atlas" ? rectFrameAtlas(p, anim, indice, flip) : null) || SIN_ENCAJE;
     if (anim.tipo === "atlas") {
         // Mundo -> canvas, y atlas -> mundo (escala, espejo sobre el eje y offsets).
         const base = atlasMultiplicar([k, 0, 0, k, vista.x * dpr, vista.y * dpr],
-            [flip ? -s : s, 0, 0, s, (flip ? 2 * p.ejeAtlas * s : 0) - anim.off[0], -anim.off[1]]);
+            [flip ? -s : s, 0, 0, s, (flip ? 2 * p.ejeAtlas * s : 0) - anim.off[0] + enc[0], -anim.off[1] + enc[1]]);
         atlasDibujar(ctx, anim.modelo, anim.timeline, frame, base);
     } else {
         const r = rectFramePersonaje(p, anim, frame, flip);
+        const encS = correccionEncajePersonaje(lado, anim, indice, flip, r) || SIN_ENCAJE;
         // Mundo -> canvas: (vista.x + X * ajuste) * dpr
         ctx.setTransform(k, 0, 0, k, vista.x * dpr, vista.y * dpr);
-        ctx.translate(r.x + (flip ? r.w : 0), r.y);
+        ctx.translate(r.x + encS[0] + (flip ? r.w : 0), r.y + encS[1]);
         ctx.scale(flip ? -s : s, s);
         if (frame.rot) {
             // Guardado girado 90° en sentido horario: se dibuja girando -90°.
@@ -1512,6 +1732,7 @@ function dibujarPersonaje(lado) {
         ctx.drawImage(frame.img || p.img, frame.x, frame.y, frame.w, frame.h, 0, 0, frame.w, frame.h);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
 
     const label = document.getElementById(`char-anim-${lado}`);
     if (label && label.textContent !== estado.anim) label.textContent = estado.anim;
@@ -1680,7 +1901,8 @@ function notificarNotasPersonajes(desde, hasta) {
             const lado = n.c >= 4 ? "opponent" : "player";
             if (!personajesGCD[lado].personaje) continue;
             if (!elegida[lado] || n.t >= elegida[lado].t) {
-                elegida[lado] = { t: n.t, dir: ((n.c % 4) + 4) % 4, fin: n.t + (n.len || 0) * duracionStep };
+                const nkNota = (notas[n.key] && notas[n.key].kind) || "";
+                elegida[lado] = { t: n.t, dir: ((n.c % 4) + 4) % 4, fin: n.t + (n.len || 0) * duracionStep, kind: nkNota };
             }
         }
     } else {
@@ -1695,20 +1917,35 @@ function notificarNotasPersonajes(desde, hasta) {
             if (!personajesGCD[lado].personaje) continue;
             if (!elegida[lado] || tiempoNota >= elegida[lado].t) {
                 const len = Math.max(0, parseFloat(notas[key] && notas[key].len) || 0);
-                elegida[lado] = { t: tiempoNota, dir: ((c % 4) + 4) % 4, fin: tiempoNota + len * duracionStep };
+                const nkNota = (notas[key] && notas[key].kind) || "";
+                elegida[lado] = { t: tiempoNota, dir: ((c % 4) + 4) % 4, fin: tiempoNota + len * duracionStep, kind: nkNota };
             }
         }
     }
     LADOS_PERSONAJE.forEach((lado) => {
         const n = elegida[lado];
-        if (n) cantarPersonaje(lado, n.dir, n.fin);
+        if (n) cantarPersonaje(lado, n.dir, n.fin, n.kind);
     });
 }
 
-function cantarPersonaje(lado, direccion, sostenerHasta) {
+function cantarPersonaje(lado, direccion, sostenerHasta, kind) {
     const e = personajesGCD[lado];
     if (!e?.personaje) return false;
-    if (!reproducirAnimPersonaje(e, DIRECCIONES_CANTO[direccion] || "singLEFT", true)) return false;
+    let nombreAnim = DIRECCIONES_CANTO[direccion] || "singLEFT";
+    if (window.HxcVisualAnalyzer && typeof window.HxcVisualAnalyzer.resolverAnimacionNota === "function") {
+        const res = window.HxcVisualAnalyzer.resolverAnimacionNota(kind, direccion, lado, e.personaje.nombre, e.personaje.animaciones);
+        if (res && res.cancelar) return false;
+        if (res && res.anim) nombreAnim = res.anim;
+    } else if (kind) {
+        const kl = String(kind).toLowerCase();
+        if (kl === "noanim") return false;
+        if (kl === "alt" && e.personaje.animaciones.has(nombreAnim + "-alt")) nombreAnim += "-alt";
+        else if ((kl === "hey" || kl === "cheer") && e.personaje.animaciones.has(kl)) nombreAnim = kl;
+    }
+    if (!reproducirAnimPersonaje(e, nombreAnim, true)) {
+        if (nombreAnim === (DIRECCIONES_CANTO[direccion] || "singLEFT")) return false;
+        if (!reproducirAnimPersonaje(e, DIRECCIONES_CANTO[direccion] || "singLEFT", true)) return false;
+    }
     e.cantando = true;
     e.terminando = false;
     e.holdTimer = 0;

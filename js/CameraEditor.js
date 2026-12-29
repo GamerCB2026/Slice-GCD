@@ -16,7 +16,7 @@ function ceToast(t) { const d = document.createElement("div"); d.className = "ce
 const ceStepMs = () => 60000 / ce.bpm / 4, ceBeatMs = () => 60000 / ce.bpm;
 const ceUid = () => Math.random().toString(36).slice(2, 9);
 const ceJSON = async (f) => JSON.parse((await f.text()).replace(/^\uFEFF/, ""));
-const CE_SPR_EXT = /\.(png|xml|json|txt|astc|ktx2?|jpe?g|webp)$/i;
+const CE_SPR_EXT = /\.(png|xml|json|txt|astc|dbb|dds|ktx2?|jpe?g|webp)$/i;
 const CE_SPR_ACCEPT = ".png,.xml,.json,.txt,.astc,.ktx,.ktx2,.jpg,.jpeg,.webp,image/*,application/json";
 function cePickFiles(accept, multi, dir, cb) {
     const i = document.createElement("input"); i.type = "file"; if (accept) i.accept = accept; i.multiple = !!multi; if (dir) i.webkitdirectory = true; i.style.display = "none";
@@ -220,7 +220,7 @@ function ceSpritesDe(d, mod) {
         mod.forEach((f) => { const r = ceRuta(f), sin = r.replace(/\.[^./]+$/, "");
             if (sin.endsWith("/" + p) || sin === p || r.includes("/" + p + "/")) out.add(f); });
         if (out.size === n0) mod.forEach((f) => { const n = f.name.toLowerCase().replace(/\.[^.]+$/, ""); if (n === base) out.add(f); }); });
-    const fs = [...out].filter((f) => /\.(png|astc|ktx2?|xml|json|jpe?g|webp)$/i.test(f.name));
+    const fs = [...out].filter((f) => /\.(png|astc|dbb|dds|ktx2?|xml|json|jpe?g|webp)$/i.test(f.name));
     return typeof gcdPreferirPNG === "function" ? gcdPreferirPNG(fs) : fs;
 }
 function ceFormatoDe(files) {
@@ -254,10 +254,10 @@ function ceEmparejarStage(d, fj, pool) {
             pool.find((x) => new RegExp("\\.(" + ext + ")$", "i").test(x.name) && ceRuta(x).replace(/\.[^./]+$/, "").endsWith("images/" + lim)) ||
             pool.find((x) => new RegExp("\\.(" + ext + ")$", "i").test(x.name) && ceRuta(x).replace(/\.[^./]+$/, "").endsWith(lim)) ||
             pool.find((x) => new RegExp("\\.(" + ext + ")$", "i").test(x.name) && ceBase(x) === base), null);
-        const carp = pool.filter((x) => /\.(png|astc|ktx2?|xml|json|jpe?g|webp)$/i.test(x.name) && (ceRuta(x).includes("images/" + lim + "/") || ceRuta(x).includes("/" + lim + "/") || ceRuta(x).startsWith(lim + "/")));
+        const carp = pool.filter((x) => /\.(png|astc|dbb|dds|ktx2?|xml|json|jpe?g|webp)$/i.test(x.name) && (ceRuta(x).includes("images/" + lim + "/") || ceRuta(x).includes("/" + lim + "/") || ceRuta(x).startsWith(lim + "/")));
         const xmlHer = f && pool.find((x) => /\.xml$/i.test(x.name) && ceRuta(x).replace(/\.[^./]+$/, "") === ceRuta(f).replace(/\.[^./]+$/, ""));
         const fmtC = ceFormatoDe(carp) || (carp.some((x) => /spritemap/i.test(x.name)) ? "Spritemap" : "");
-        if (fmtC && carp.some((x) => /\.(png|astc|ktx2?|jpe?g|webp)$/i.test(x.name))) { spr[ap] = carp; sprInfo.push(`${ap.split("/").pop()} (carpeta · ${fmtC} · ${(pr.animations || []).length} anim)`); }
+        if (fmtC && carp.some((x) => /\.(png|astc|dbb|dds|ktx2?|jpe?g|webp)$/i.test(x.name))) { spr[ap] = carp; sprInfo.push(`${ap.split("/").pop()} (carpeta · ${fmtC} · ${(pr.animations || []).length} anim)`); }
         else if (f && xmlHer && (pr.animations || []).length) { spr[ap] = [f, xmlHer]; sprInfo.push(`${ap.split("/").pop()} (Sparrow · ${pr.animations.length} anim)`); }
         else if (f) imgs[ap] = f; else faltan.push(ap);
     });
@@ -277,7 +277,7 @@ async function ceSetStageJson(f) {
     ceResolverStage(); ceSetPintar();
 }
 async function ceSetStageFiles(fs) {
-    const valid = fs.filter((f) => /\.(png|astc|ktx2?|xml|txt|json|jpe?g|webp)$/i.test(f.name));
+    const valid = fs.filter((f) => /\.(png|astc|dbb|dds|ktx2?|xml|txt|json|jpe?g|webp)$/i.test(f.name));
     if (!valid.length) return ceToast("No hay imágenes ni .json de stage en lo que elegiste.");
     const map = new Map((ceSet.stageFiles || []).map((f) => [ceRuta(f), f]));
     valid.forEach((f) => map.set(ceRuta(f), f));
@@ -461,11 +461,40 @@ async function ceCargar(arch, op) {
     // stage del mod (posiciones, zoom y props con imagen)
     ce.st = null;
     if (arch.stage && arch.stage.json) { try { const d = await ceJSON(arch.stage.json), props = [];
-        for (const pr of (d.props || [])) { const r = arch.stage.imgs && arch.stage.imgs[pr.assetPath], f = r && porRuta.get(r); if (!f) continue;
+
+        const ceRutaDeMapa = (mapa, assetPath, directory) => {
+            if (!mapa) return null;
+            const ap = String(assetPath || "");
+            if (!ap || ap.startsWith("#")) return null;
+            const lim = ap.replace(/^[a-z0-9_-]+:/i, "").replace(/\\/g, "/");
+            const dir = String(directory || "").replace(/^[a-z0-9_-]+:/i, "").replace(/\\/g, "/");
+            const base = lim.split("/").pop();
+            const cands = [ap, lim, ap.toLowerCase(), lim.toLowerCase(), base, base.toLowerCase()];
+            if (dir) cands.push(dir + "/" + lim, (dir + "/" + lim).toLowerCase(), dir + "/" + base, (dir + "/" + base).toLowerCase());
+            for (const k of cands) if (k && mapa[k] != null) return mapa[k];
+            const keys = Object.keys(mapa);
+            const want = lim.toLowerCase();
+            const hit = keys.find((k) => {
+                const lk = k.toLowerCase().replace(/^[a-z0-9_-]+:/i, "");
+                return lk === want || lk.endsWith("/" + want) || lk === base.toLowerCase() || lk.endsWith("/" + base.toLowerCase());
+            });
+            return hit ? mapa[hit] : null;
+        };
+        const ceArchivoDeRuta = (ruta) => {
+            if (!ruta) return null;
+            if (porRuta.has(ruta)) return porRuta.get(ruta);
+            const low = String(ruta).toLowerCase();
+            for (const [k, f] of porRuta) if (String(k).toLowerCase() === low) return f;
+            return null;
+        };
+
+        for (const pr of (d.props || [])) {
+            if (String(pr.assetPath || "").startsWith("#")) { props.push({ pr, color: pr.assetPath }); continue; }
+            const r = ceRutaDeMapa(arch.stage.imgs, pr.assetPath, d.directory), f = ceArchivoDeRuta(r); if (!f) continue;
             const img = await new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); (async () => { try { im.src = URL.createObjectURL(typeof normalizarImagenGCD === "function" ? await normalizarImagenGCD(f) : f); } catch (e) { console.warn("ASTC", e); ok(null); } })(); }); if (img) props.push({ pr, img }); }
-        for (const pr of (d.props || [])) { const rs = arch.stage.spr && arch.stage.spr[pr.assetPath]; if (!rs) continue; const files = rs.map((r) => porRuta.get(r)).filter(Boolean); if (!files.length) continue;
+        for (const pr of (d.props || [])) { const rs = ceRutaDeMapa(arch.stage.spr, pr.assetPath, d.directory); if (!rs) continue; const files = (Array.isArray(rs) ? rs : [rs]).map((r) => ceArchivoDeRuta(r)).filter(Boolean); if (!files.length) continue;
             try { const fmt0 = aeImp.formato; aeImp.formato = "auto"; const cl = await aeClasificar(files); aeImp.formato = fmt0; if (!cl.fuentes.length) continue;
-                const pj = aeConstruir(cl.fuentes, aeFilasIniciales([], { animations: pr.animations || [] }), pr.name || pr.assetPath, 1);
+                let pj; try { pj = aeConstruir(cl.fuentes, aeFilasIniciales([], { animations: pr.animations || [] }), pr.name || pr.assetPath, 1); } catch (e1) { pj = aeConstruir(cl.fuentes, aeFilasIniciales(typeof aePrefijos === "function" ? aePrefijos(cl.fuentes) : [], {}), pr.name || pr.assetPath, 1); }
                 const an = pj.anims, a0 = an[pr.startingAnimation] || an.idle || an[(pr.animations || [{}])[0].name] || Object.values(an)[0]; if (a0) props.push({ pr, pj, a0 }); else console.warn("prop sin animación", pr.assetPath); } catch (e) { console.warn("prop animado", pr.assetPath, e); } }
         const ch = d.characters || {}, pos = {}, cam = {}, z = {}; [["player", "bf"], ["opponent", "dad"], ["girlfriend", "gf"]].forEach(([k, s2]) => { const c = ch[s2]; if (c && c.position) pos[k] = c.position; if (c && c.cameraOffsets) cam[k] = c.cameraOffsets; z[k] = (c && c.zIndex) ?? { player: 300, opponent: 200, girlfriend: 100 }[k]; });
         ce.st = { d, props, pos, cam, z, zoom: d.cameraZoom ?? 1, id: (meta.playData && meta.playData.stage) || "" }; } catch (e) { console.warn("stage", e); } }
@@ -549,8 +578,7 @@ function ceAbrirEditor() {
               <button data-c="guias"><i class="fa-solid fa-crosshairs"></i> Guías de cámara</button>
               <button data-c="voces"><i class="fa-solid fa-volume-xmark"></i> Silenciar / activar voces</button>
               <button data-c="vel"><i class="fa-solid fa-gauge"></i> Velocidad 1x / 0.5x</button>
-              <button data-c="movil"><i class="fa-solid fa-mobile-screen"></i> Vista móvil (vertical) <span class="k" id="ce-movil-k">auto</span></button>
-              <button data-c="ajustar"><i class="fa-solid fa-arrows-left-right-to-line"></i> Ajustar línea de tiempo</button></div></div>
+              <button data-c="ajustar"><i class="fa-solid fa-arrows-left-right-to-line"></i> Ajustar línea de tiempo</button><button type="button" data-gcd-carpeta="1"><i class="fa-solid fa-folder-open"></i> Carpeta</button></div></div>
             <div class="ce-menu"><button class="ce-menu-btn">Windows</button><div class="ce-drop">
               <button data-c="w-cam"><i class="fa-solid fa-camera"></i> Selección de cámaras (Focus Camera)</button>
               <button data-c="w-zoom"><i class="fa-solid fa-magnifying-glass-plus"></i> Zoom Camera</button>
@@ -618,7 +646,6 @@ function ceCmd(c) {
     else if (c === "salir") { const go = () => ceSalir(); if (typeof gcdConfirmar === "function") gcdConfirmar("¿Salir del Camera Editor? Lo que no archives se pierde.").then((ok) => { if (ok) go(); }); else if (confirm("¿Salir del Camera Editor? Lo que no archives se pierde.")) go(); }
     else if (c === "tema") { ce.tema = ce.tema === "light" ? "dark" : "light"; document.getElementById("cam-editor").classList.toggle("ce-claro", ce.tema === "light"); ce._bg2 = null; ce._accent = null; ce._tlCss = null; ceVentanasRefrescar(); ceMarcarSucio(); cePedirFrame(); }
     else if (c === "guias") { ce.verGuias = !ce.verGuias; ceMarcarSucio(); cePedirFrame(); }
-    else if (c === "movil") { ce.movilModo = ce.movilModo === undefined || ce.movilModo === null ? !ceEsMovil() : (ce.movilModo ? false : null); ceMovilAplicar(); }
     else if (c === "voces") { ce.silVoces = !ce.silVoces; (ce.bufs || []).forEach((b) => { if (b.voz) b.g.gain.value = ce.silVoces ? 0 : 1; }); ceToast(ce.silVoces ? "Voces silenciadas" : "Voces activas"); }
     else if (c === "vel") { if (ce.play) ce.t = ceReloj(); ce.vel = ce.vel === 1 ? 0.5 : 1; if (ce.play) ceFuentesIniciar(); ceToast("Velocidad " + ce.vel + "x (todas las pistas juntas)"); }
     else if (c === "ajustar") { const c2 = document.getElementById("ce-tlc"); ce.tlZoom = (c2.width / (c2._dpr || 1) - CE_TL.cab - 10) / ce.dur; ce.tlScroll = 0; }
@@ -801,6 +828,7 @@ function cePintarPreview() {
     const capas = [["girlfriend", "opponent", "player"].map((r) => ({ z: ce.st ? ce.st.z[r] : { girlfriend: 100, opponent: 200, player: 300 }[r], r }))].flat();
     if (ce.st) ce.st.props.forEach((p) => capas.push({ z: p.pr.zIndex ?? 0, p }));
     capas.sort((a, b) => a.z - b.z).forEach((cp) => { if (cp.p) { const pr = cp.p.pr, im = cp.p.img, rt = cp.p.rt, sc0 = Array.isArray(pr.scale) ? pr.scale : [pr.scale ?? 1, pr.scale ?? 1], sf = rt ? [rt.scrollFactor.x, rt.scrollFactor.y] : (pr.scroll || [1, 1]), po = rt ? [rt.x, rt.y] : (pr.position || [0, 0]);
+            if (pr.visible === false) return;
             if (rt && (!rt.visible || !rt.alive || !rt.exists || rt.alpha <= 0)) return; const sc = rt ? [sc0[0] * rt.scale.x, sc0[1] * rt.scale.y] : sc0;
             const wx = po[0] + (c.x - 640) * (1 - sf[0]), wy = po[1] + (c.y - 360) * (1 - sf[1]); M(1, 0, 0, 1, 0, 0); g.globalAlpha = rt ? rt.alpha : (pr.alpha ?? 1);
             if (rt && rt.angle && im && !cp.p.pj) { const cx = wx + im.width * sc[0] / 2, cy = wy + im.height * sc[1] / 2, r = rt.angle * Math.PI / 180, co = Math.cos(r), si = Math.sin(r);
@@ -808,6 +836,7 @@ function cePintarPreview() {
             if (cp.p.pj) { const st = rt && rt.__st, a = (st && st.name && cp.p.pj.anims[st.name]) || cp.p.a0, n = a.frames ? a.frames.length : 1, fps = a.fps || 24, tt = st ? ((st.paused ? st.pt : ce.t) - st.t0) : ce.t; let i = Math.floor(Math.max(0, tt) / 1000 * fps); i = a.loop ? i % n : Math.min(n - 1, i); const off = a.offsets || [0, 0];
                 const mm = [sc[0] * z, 0, 0, sc[1] * z, ox + vw / 2 + (wx - off[0] * sc[0] - c.x) * z, oy + vh / 2 + (wy - off[1] * sc[1] - c.y) * z];
                 g.save(); try { aeDibujarFrame(g, cp.p.pj, a, i, mm); } catch (e) {} g.restore(); g.globalAlpha = 1; return; }
+            if (!im && !cp.p.pj) { if (String(pr.assetPath || "").startsWith("#")) { const scc = Array.isArray(pr.scale) ? pr.scale : [pr.scale ?? 1, pr.scale ?? 1]; M(1, 0, 0, 1, 0, 0); g.fillStyle = pr.assetPath; g.fillRect(wx, wy, Math.abs(scc[0]) || 100, Math.abs(scc[1]) || 100); } g.globalAlpha = 1; return; }
             if (pr.flipX) { M(-sc[0], 0, 0, sc[1], wx + im.width * sc[0], wy); } else M(sc[0], 0, 0, sc[1], wx, wy); g.drawImage(im, 0, 0); g.globalAlpha = 1; return; }
         cePintarPj(cp.r); });
     function cePintarPj(r) { if (!ce.ids[r] && !(ce.pj[r] && ce.pj[r].pj)) return; const geo = ceCharGeo(r), e = ce.pj[r], col = CE_COL[r === "player" ? 0 : r === "opponent" ? 1 : 2];
@@ -994,18 +1023,10 @@ async function ceDescargarComo() {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { ceRenderProyectos(); sync(); }); else { ceRenderProyectos(); sync(); }
 })();
 
-// ---------- Vista móvil (vertical, estilo CapCut) ----------
-function ceEsMovil() { const ed = document.getElementById("cam-editor"); return !!(ed && ed.classList.contains("ce-movil")); }
+// ---------- Modo solo horizontal (V0.9.1) ----------
+function ceEsMovil() { return false; }
 function ceMovilAplicar() {
     const ed = document.getElementById("cam-editor"); if (!ed) return;
-    const auto = window.innerHeight > window.innerWidth; // en PC horizontal nunca
-    const on = auto && ce.movilModo !== false;
-    ed.classList.toggle("ce-movil", on);
-    Object.assign(CE_TL, on ? { cab: 92, regla: 34, alto: 58 } : { cab: 140, regla: 24, alto: 38 });
-    const k = document.getElementById("ce-movil-k"); if (k) k.textContent = ce.movilModo === true ? "sí" : ce.movilModo === false ? "no" : "auto";
-    const pb = document.getElementById("ce-play"); if (pb) pb.title = "Reproducir / pausar";
-    window.dispatchEvent(new Event("resize"));
+    ed.classList.remove("ce-movil");
+    Object.assign(CE_TL, { cab: 140, regla: 24, alto: 38 });
 }
-window.addEventListener("orientationchange", () => setTimeout(ceMovilAplicar, 200));
-window.addEventListener("resize", () => { const ed = document.getElementById("cam-editor"); if (ed && ed.classList.contains("ce-movil") !== (window.innerHeight > window.innerWidth && ce.movilModo !== false)) ceMovilAplicar(); });
-if (window.matchMedia) try { window.matchMedia("(orientation: portrait)").addEventListener("change", ceMovilAplicar); } catch (e) {}

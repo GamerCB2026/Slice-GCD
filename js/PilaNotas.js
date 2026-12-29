@@ -147,7 +147,7 @@ function crearCirculoNotaGCD(contenedor, nota, c) {
     const circulo = document.createElement("div");
     circulo.className = `grid-note-circle note-col-${c % 4}`;
     contenedor.appendChild(circulo);
-    const len = Math.max(0, parseInt(nota && nota.len, 10) || 0);
+    const len = Math.max(0, parseFloat(nota && nota.len) || 0);
     if (len > 0) {
         const line = document.createElement("div");
         line.className = "sustain-line sustain-col-" + (c % 4);

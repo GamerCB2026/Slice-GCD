@@ -293,6 +293,16 @@ function construirAjustesPersonaje(lado) {
             <div class="char-saved-list" id="char-saved-list-${lado}"></div>
         </div>
         <div class="char-settings-sec">
+            <h4>PERSONAJES DE FNF</h4>
+            <div class="char-settings-row">
+                <select class="char-anim-select char-fnf-select" id="char-fnf-select-${lado}" title="Personajes de FNF" onchange="cargarPersonajeFnfGCD('${lado}', this.value)">
+                    <option value="">Personajes de FNF</option>
+                    ${PERSONAJES_FNF_GCD.map((id) => '<option value="' + id + '">' + id + '</option>').join("")}
+                </select>
+            </div>
+            <span class="char-settings-hint" id="char-fnf-estado-${lado}"></span>
+        </div>
+        <div class="char-settings-sec">
             <h4>ANIMACIONES</h4>
             <label class="char-settings-toggle"><input type="checkbox" id="char-opt-cumplir-${lado}" onchange="cambiarAjustePersonajeGCD('${lado}', 'cumplirAnimacion', this.checked)">
                 <span><b>Cumplir animación</b><br><span class="char-settings-hint">Al reproducir, los eventos «Play Animation» del chart hacen que el personaje haga esa animación.</span></span></label>
@@ -435,6 +445,80 @@ function cumplirAnimacionPersonaje(lado, anim, force) {
         return cantarActual.apply(this, arguments);
     };
 })();
+
+
+// ---------------------------------------------------------------------
+// Visualizar personajes → Ajustes → Personajes de FNF (GitHub + caché)
+// ---------------------------------------------------------------------
+// Lista real de preload/data/characters en FunkinCrew/funkin.assets (main).
+const PERSONAJES_FNF_GCD = [
+    "bf", "dad", "gf", "pico", "pico-playable", "mom-car", "spooky", "monster", "parents-christmas",
+    "senpai", "senpai-angry", "spirit", "tankman", "tankman-bloody", "darnell", "darnell-blazin", "nene",
+    "bf-car", "bf-christmas", "bf-dark", "bf-holding-gf", "bf-pixel", "gf-car", "gf-christmas", "gf-dark",
+    "gf-pixel", "gf-tankmen", "monster-christmas", "nene-christmas", "nene-dark", "nene-pixel", "nene-tankmen",
+    "otis-speaker", "pico-blazin", "pico-christmas", "pico-dark", "pico-holding-nene", "pico-pixel", "pico-speaker",
+    "spooky-dark", "sserafim-chaewon", "sserafim-eunchae", "sserafim-gf", "sserafim-kazuha", "sserafim-sakura", "sserafim-yunjin"
+];
+
+async function cargarPersonajeFnfGCD(lado, id, opciones) {
+    opciones = opciones || {};
+    const estado = typeof personajesGCD !== "undefined" ? personajesGCD[lado] : null;
+    if (!id || !estado || typeof procesarArchivosPersonaje !== "function") return false;
+    const aviso = document.getElementById("char-fnf-estado-" + lado);
+    if (aviso) aviso.textContent = "Cargando " + id + "…";
+    try {
+        const api = window.ModsReworkGCD;
+        const files = api && typeof api.archivosPersonajeFnf === "function" ? await api.archivosPersonajeFnf(id) : [];
+        if (!files || !files.length) throw new Error("No se encontró " + id + " en GitHub.");
+        estado.importacion = { paso: 1, flujo: "sparrow", desc: null, jsonNombre: "", xmlNombre: "", pngNombre: "", fuentes: [], datos: {}, error: "", aviso: "" };
+        await procesarArchivosPersonaje(lado, files);
+        if (!estado.personaje) throw new Error((estado.importacion && estado.importacion.error) || ("No se pudo cargar " + id + "."));
+        estado.personajeFnfGCD = id;
+        if (opciones.flip) {
+            // Dejar el flip X efectivo activado (bf ya trae flipX en su JSON; no se duplica).
+            const anim = typeof animacionActual === "function" ? animacionActual(estado) : null;
+            const efectivo = !!(estado.personaje.flipX ^ (anim && anim.flipX) ^ estado.flipUsuario);
+            if (!efectivo) {
+                estado.flipUsuario = !estado.flipUsuario;
+                if (typeof calcularVistaPersonaje === "function") calcularVistaPersonaje(lado);
+                estado.dibujoClave = "";
+                actualizarUIPersonaje(lado);
+            }
+        }
+        if (aviso) aviso.textContent = "";
+        return true;
+    } catch (e) {
+        console.warn("[Personajes FNF]", e);
+        if (aviso) aviso.textContent = e && e.message ? e.message : "No se pudo cargar el personaje.";
+        return false;
+    }
+}
+window.cargarPersonajeFnfGCD = cargarPersonajeFnfGCD;
+
+// Predeterminados: bf (con flip X) en Player y dad en Opponent, solo si el slot está vacío.
+const predeterminadoPjPedidoGCD = { opponent: false, player: false };
+async function aplicarPredeterminadosPersonajesGCD() {
+    const pendientes = [];
+    ["opponent", "player"].forEach((lado) => {
+        const e = typeof personajesGCD !== "undefined" ? personajesGCD[lado] : null;
+        if (!e || e.personaje || predeterminadoPjPedidoGCD[lado]) return;
+        predeterminadoPjPedidoGCD[lado] = true;
+        pendientes.push(cargarPersonajeFnfGCD(lado, lado === "player" ? "bf" : "dad", { flip: lado === "player" }).then((ok) => {
+            if (!ok) predeterminadoPjPedidoGCD[lado] = false;
+        }));
+    });
+    await Promise.all(pendientes);
+}
+window.aplicarPredeterminadosPersonajesGCD = aplicarPredeterminadosPersonajesGCD;
+
+if (typeof abrirVisualizarPersonajes === "function") {
+    const abrirVisualizarOriginalGCD = abrirVisualizarPersonajes;
+    abrirVisualizarPersonajes = function () {
+        const r = abrirVisualizarOriginalGCD.apply(this, arguments);
+        aplicarPredeterminadosPersonajesGCD();
+        return r;
+    };
+}
 
 // ---------------------------------------------------------------------
 // Inicio

@@ -365,7 +365,8 @@ function shdPlantilla() {
         '<button data-c="salir"><i class="fa-solid fa-right-from-bracket"></i> Salir</button></div></div>' +
         '<div class="sx-menu"><button class="sx-menu-btn">Vista</button><div class="sx-drop">' +
         '<button data-c="ver-hxc"><i class="fa-solid fa-file-lines"></i> Vista previa de .hxc</button>' +
-        '<button data-c="ver-frag"><i class="fa-solid fa-file-code"></i> Vista previa de .frag</button></div></div>' +
+        '<button data-c="ver-frag"><i class="fa-solid fa-file-code"></i> Vista previa de .frag</button>' +
+        '<button type="button" data-gcd-carpeta="1"><i class="fa-solid fa-folder-open"></i> Carpeta</button></div></div>' +
         '<span class="sx-title" id="sx-title"></span>' +
         '<button class="sx-btn mini sx-back" data-c="salir" title="Volver al menú principal"><i class="fa-solid fa-arrow-left"></i> <span>Volver</span></button></div>' +
         '<div class="sx-main">' +

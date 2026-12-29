@@ -99,8 +99,12 @@
   });
 
   function init() {
-    montarBoton(0);
-    if (activo()) aplicar(true);
+    // V0.9.1: se quitó el botón de Navidad y la tira de luces.
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    document.documentElement.classList.remove("gcd-navidad");
+    quitarDecoracion();
+    var viejo = document.getElementById("gcd-navidad-btn");
+    if (viejo) viejo.remove();
   }
 
   window.GCDNavidad = {

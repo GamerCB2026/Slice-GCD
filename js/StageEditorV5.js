@@ -478,6 +478,7 @@ function stgFrame(now) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (o.tipo === "prop") {
             const pr = o.pr, k = o.caja;
+            if (pr.visible === false) continue;
             if (!k.w && !k.h) continue;
             ctx.globalAlpha = Math.max(0, Math.min(1, pr.alpha ?? 1));
             ctx.globalCompositeOperation = STG_BLEND_CANVAS[String(pr.blend || "").toUpperCase()] || "source-over";

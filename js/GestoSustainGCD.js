@@ -64,7 +64,7 @@
         for (const k in notes) {
             const n = notes[k];
             if (!n) continue;
-            const l = parseInt(n.len, 10) || 0;
+            const l = parseFloat(n.len) || 0;
             if (l > maxLen && partes(k).c === c) maxLen = l;
         }
         const base = Math.floor(y);
@@ -76,7 +76,7 @@
             for (const g of grupos) {
                 const nota = notes[g.top];
                 if (!nota || !notes[g.top]) continue;
-                const len = Math.max(0, parseInt(nota.len, 10) || 0);
+                const len = Math.max(0, parseFloat(nota.len) || 0);
                 const centro = fr + offDe(nota) + 0.5;
                 const d = Math.abs(y - centro);
                 if (d <= 0.5 && (!cabeza || d < cabeza.d)) cabeza = { zona: "cabeza", key: g.top, f: fr, c, len, d, off: offDe(nota), claves: g.claves };
@@ -138,7 +138,7 @@
         if (!s) return;
         const c = chart();
         const maxLen = Math.max(0, (parseInt(c.totalRows, 10) || 1) - 1 - s.f);
-        const len = Math.max(0, Math.min(maxLen, Math.round(s.len0 + deltaFilas(clientY))));
+        const len = Math.max(0, Math.min(maxLen, s.len0 + Math.round(deltaFilas(clientY))));
         aplicarLargo(len);
     }
 
@@ -150,8 +150,8 @@
         G.sesion = {
             modo, key: hit.key, f: hit.f, c: hit.c,
             antes: nota, notaBase: nota || nuevaNota,
-            len0: nota ? Math.max(0, parseInt(nota.len, 10) || 0) : 0,
-            lenActual: nota ? Math.max(0, parseInt(nota.len, 10) || 0) : 0,
+            len0: nota ? Math.max(0, parseFloat(nota.len) || 0) : 0,
+            lenActual: nota ? Math.max(0, parseFloat(nota.len) || 0) : 0,
             yIni: clientY, h: fc.h, scrollIni: w ? w.scrollTop : 0, yUlt: clientY
         };
         if (!nota) {

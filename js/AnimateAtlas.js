@@ -286,8 +286,11 @@ function atlasBuscarAnimacion(modelo, anim) {
     if (!prefijo) return null;
     const porSimbolo = () => {
         const tl = modelo.simbolos.get(prefijo);
-        if (!tl || tl.frameCount <= 0) return null;
-        return { timeline: tl, frames: Array.from({ length: tl.frameCount }, (_, i) => i), via: "simbolo" };
+        if (tl && tl.frameCount > 0) return { timeline: tl, frames: Array.from({ length: tl.frameCount }, (_, i) => i), via: "simbolo" };
+        if (modelo.principal && String(modelo.nombre || "") === prefijo && modelo.principal.frameCount > 0) {
+            return { timeline: modelo.principal, frames: Array.from({ length: modelo.principal.frameCount }, (_, i) => i), via: "simbolo" };
+        }
+        return null;
     };
     const porEtiqueta = () => {
         let frames = atlasEtiquetaEnTimeline(modelo.principal, prefijo);

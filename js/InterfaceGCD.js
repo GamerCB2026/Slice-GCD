@@ -616,7 +616,7 @@
     main.classList.add("gcd-game-home", "gcd-fnf");
     if (IS_APK) { main.classList.add("gcd-apk-menu"); document.documentElement.classList.add("gcd-apk"); }
     buildShell(main);
-    setScreen("title");
+    setScreen("menu");
 
     try { localStorage.removeItem("gcd_menu_color_v1"); } catch (e) {}
     var leftover = document.getElementById("gcd-color-settings") || document.getElementById("gcd-menu-color");
@@ -702,6 +702,12 @@
     new MutationObserver(cardAccess).observe(main, { childList: true, subtree: true });
   }
 
+  window.GCDMenuShell = { openSection: openSection, goMenu: goMenu, mostrarMenu: function () {
+    busy = false;
+    shellSwitch = false;
+    paint("menu");
+    setScreen("menu");
+  }, getScreen: function () { return screen; }, st: st, EDITORS: EDITORS, IS_APK: IS_APK };
   window.gcdDerivePalette = derive;
   window.gcdColorDefaults = DEFAULTS;
 

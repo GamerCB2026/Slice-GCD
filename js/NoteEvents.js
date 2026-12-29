@@ -84,6 +84,18 @@ const NK_PREDETERMINADOS = [
     { id: "weekend-1-reversefakeout", nombre: "Fakeout (Reverse) (Blazin')" },
     { id: "weekend-1-taunt", nombre: "Taunt (If Fakeout) (Blazin')" },
     { id: "weekend-1-tauntforce", nombre: "Taunt (Forced) (Blazin')" },
+    // Notekinds nativos de FNF V-Slice
+    { id: "noanim", nombre: "No Animation", script: "noanim" },
+    { id: "alt", nombre: "Alt Animation", script: "alt" },
+    { id: "cheer", nombre: "Cheer", script: "cheer" },
+    { id: "hey", nombre: "Hey!", script: "hey" },
+    { id: "censor", nombre: "Censor", script: "censor" },
+    { id: "weekend-1-cockgun", nombre: "Cock Gun (Weekend 1)", script: "2hot.hxc" },
+    { id: "weekend-1-firegun", nombre: "Fire Gun (Weekend 1)", script: "2hot.hxc" },
+    { id: "weekend-1-lightcan", nombre: "Light Can (Weekend 1)", script: "2hot.hxc" },
+    { id: "weekend-1-kickcan", nombre: "Kick Can (Weekend 1)", script: "2hot.hxc" },
+    { id: "weekend-1-kneecan", nombre: "Knee Can (Weekend 1)", script: "2hot.hxc" },
+    { id: "weekend-1-picoburst", nombre: "Pico Burst (Weekend 1)", script: "2hot.hxc" },
     // Preview #4 / v0.9 playtest note kinds
     { id: "noAnim", nombre: "No Animation (0.9)", script: "NoAnimNoteKind" },
     { id: "nonScoreable", nombre: "Non-Scoreable (0.9)", script: "NonScoreableNoteKind" }
@@ -145,8 +157,51 @@ function nkClonar(v) {
 function nkObtenerDef(id) {
     if (id === null || id === undefined) return null;
     const k = String(id);
-    return noteKindsGCD[k] || nkDefsPredeterminadas[k] || null;
+    if (noteKindsGCD[k]) return noteKindsGCD[k];
+    if (nkDefsPredeterminadas[k]) return nkDefsPredeterminadas[k];
+    const kl = k.toLowerCase();
+    for (const key in noteKindsGCD) { if (key.toLowerCase() === kl) return noteKindsGCD[key]; }
+    for (const key in nkDefsPredeterminadas) { if (key.toLowerCase() === kl) return nkDefsPredeterminadas[key]; }
+    return null;
 }
+
+// Auto-importacion silenciosa de .hxc NoteKind desde un mod (ModsReworkGCD.js)
+function nkImportarHxcDesdeMod(texto, nombreArchivo) {
+    if (!texto) return [];
+    let info;
+    try { info = analizarHxcNoteKind(texto, nombreArchivo || "mod.hxc"); } catch (e) { return []; }
+    if (!info || !info.id) return [];
+    const todos = [info].concat(info.otros || []);
+    const ids = [];
+    todos.forEach((item) => {
+        if (!item || !item.id) return;
+        const prev = noteKindsGCD[item.id];
+        const def = nkPrepararDef({
+            id: item.id,
+            descripcion: item.descripcion || item.id,
+            estilo: item.estilo || null,
+            clase: item.clase || "",
+            params: item.params || [],
+            avisos: item.avisos || [],
+            hxc: { nombre: nombreArchivo || "mod.hxc", texto: texto },
+            json: prev && prev.json ? prev.json : null,
+            xml: prev && prev.xml ? prev.xml : null,
+            png: prev && prev.png ? prev.png : null,
+            valores: prev && prev.valores ? prev.valores : {},
+            importado: Date.now()
+        });
+        def._sprites = prev && prev._sprites ? prev._sprites : null;
+        noteKindsGCD[def.id] = def;
+        ids.push(def.id);
+    });
+    if (ids.length) {
+        try { nkActualizarEstilosSprites(); } catch (e) {}
+        ids.forEach((id) => { try { nkRepintarNotasConKind(id); } catch (e) {} });
+        try { renderizarNoteEvents(); } catch (e) {}
+    }
+    return ids;
+}
+window.nkImportarHxcDesdeMod = nkImportarHxcDesdeMod;
 
 function nkEsPredeterminado(id) {
     return id !== null && id !== undefined && NK_PREDETERMINADOS.some((x) => x.id === String(id));

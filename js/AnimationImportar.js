@@ -178,7 +178,7 @@ async function aeClasificar(files) {
     for (const f of (typeof gcdPreferirPNG === "function" ? gcdPreferirPNG(files) : files)) {
         const ext = (f.name.split(".").pop() || "").toLowerCase();
         try {
-            if (["png", "astc", "ktx", "ktx2", "dds", "jpg", "jpeg", "webp"].includes(ext)) imgs.push({ f, base: aeBase(f.name), img: await aeCargarImg(f) });
+            if (["png", "astc", "ktx", "ktx2", "dds", "dbb", "jpg", "jpeg", "webp"].includes(ext)) imgs.push({ f, base: aeBase(f.name), img: await aeCargarImg(f) });
             else if (ext === "xml") { const t = await aeLeerTexto(f); if (/<SubTexture/i.test(t)) xmls.push({ f, base: aeBase(f.name), t, atlas: leerAtlasSparrow(t) }); else { log.push(["mal", f.name + " — XML sin SubTexture (no es Sparrow), ignorado"]); continue; } }
             else if (ext === "json") {
                 let d; try { d = (typeof atlasParseJson === "function") ? atlasParseJson(await aeLeerTexto(f), f.name) : JSON.parse(await aeLeerTexto(f)); }
@@ -194,7 +194,23 @@ async function aeClasificar(files) {
         } catch (e) { log.push(["mal", f.name + " — " + (e.message || e)]); }
     }
     const fuentes = [], usadas = new Set();
-    if (anims.length && aeImp.formato !== "sparrow" && aeImp.formato !== "multisparrow") {
+    const aeCarpetaF = (f) => { const r = String((f && (f._gcdRuta || f.webkitRelativePath || f.name)) || "").replace(/\\/g, "/"); const i = r.lastIndexOf("/"); return i >= 0 ? r.slice(0, i).toLowerCase() : ""; };
+    if (anims.length > 1 && aeImp.formato !== "sparrow" && aeImp.formato !== "multisparrow") {
+        anims.forEach((an) => {
+            const carp = aeCarpetaF(an.f);
+            const modelo = atlasParsearAnimacion(an.d), crudoS = [];
+            smaps.filter((s) => aeCarpetaF(s.f) === carp).forEach((s) => {
+                const nom = aeBase(s.sm.imagen || s.f.name);
+                const sameJson = aeBase(s.f.name);
+                let im = imgs.find((x) => !usadas.has(x) && aeCarpetaF(x.f) === carp && x.base === nom)
+                    || imgs.find((x) => !usadas.has(x) && aeCarpetaF(x.f) === carp && x.base === sameJson)
+                    || imgs.find((x) => !usadas.has(x) && aeCarpetaF(x.f) === carp);
+                if (!im) { log.push(["mal", s.f.name + " — falta su imagen"]); return; }
+                usadas.add(im); atlasAgregarSpritemap(modelo, s.sm, im.img); crudoS.push({ json: s.d, img: im.img });
+            });
+            if (crudoS.length) fuentes.push({ tipo: "atlas", clave: (carp.split("/").pop() || an.f.name), modelo, anim: an.d, smaps: crudoS });
+        });
+    } else if (anims.length && aeImp.formato !== "sparrow" && aeImp.formato !== "multisparrow") {
         const modelo = atlasParsearAnimacion(anims[0].d), crudoS = [];
         smaps.forEach((s) => {
             const nom = aeBase(s.sm.imagen || s.f.name);
@@ -215,7 +231,8 @@ async function aeClasificar(files) {
         }
     }
     xmls.forEach((x) => { const ip = aeBase(x.atlas.imagePath);
-        let im = imgs.find((i) => !usadas.has(i) && i.base === x.base) || imgs.find((i) => !usadas.has(i) && ip && i.base === ip) || (xmls.length === 1 ? imgs.find((i) => !usadas.has(i)) : null);
+        const carpX = aeCarpetaF(x.f);
+        let im = imgs.find((i) => !usadas.has(i) && aeCarpetaF(i.f) === carpX && i.base === x.base) || imgs.find((i) => !usadas.has(i) && i.base === x.base) || imgs.find((i) => !usadas.has(i) && ip && i.base === ip) || imgs.find((i) => !usadas.has(i) && aeCarpetaF(i.f) === carpX) || (xmls.length === 1 ? imgs.find((i) => !usadas.has(i)) : null);
         if (!im) return log.push(["mal", `${x.f.name} — falta su imagen (.png/.astc con el mismo nombre)`]); usadas.add(im);
         fuentes.push({ tipo: "sparrow", clave: x.f.name.replace(/\.xml$/i, ""), atlas: x.atlas, img: im.img, xml: x.t }); });
     if (aeImp.formato === "sparrow" && fuentes.filter((f) => f.tipo === "sparrow").length > 1) log.push(["mal", "Elegiste Sparrow pero hay varios XML: se usará como MultiSparrow."]);

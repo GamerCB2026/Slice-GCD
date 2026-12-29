@@ -1,0 +1,15 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CURRENT_USER\Software\Classes\slicegcd]
+@="URL:Slice GCD FNF Launcher"
+"URL Protocol"=""
+
+[HKEY_CURRENT_USER\Software\Classes\slicegcd\DefaultIcon]
+@="C:\\Users\\Windows\\Downloads\\funkin-windows-64bit\\Funkin.exe,0"
+
+[HKEY_CURRENT_USER\Software\Classes\slicegcd\shell]
+
+[HKEY_CURRENT_USER\Software\Classes\slicegcd\shell\open]
+
+[HKEY_CURRENT_USER\Software\Classes\slicegcd\shell\open\command]
+@="wscript.exe \"C:\\Users\\Windows\\Downloads\\Project Grok Bot\\Slice GCD\\Slice GCD V0.9.1 B2\\fnf-launcher\\SliceGCD-Launcher.vbs\" \"%1\""

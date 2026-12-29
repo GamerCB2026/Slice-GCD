@@ -42,7 +42,7 @@
     <link rel="preload" href="Interfaz/Iconos/V0.9.0%20GCD/SHXST-opt.png" as="image" type="image/png">
     <link rel="stylesheet" href="css/base.css?v=083game1">
     <link rel="stylesheet" href="css/menu.css?v=083pg24">
-    <link rel="stylesheet" href="css/charter.css?v=084pg35">
+    <link rel="stylesheet" href="css/charter.css?v=091r17">
     <link rel="stylesheet" href="css/ImportChartMenu.css?v=082m">
     <link rel="stylesheet" href="css/mobile.css?v=084pg35">
     <link rel="stylesheet" href="css/EventUpdate.css?v=083pg20">
@@ -60,6 +60,7 @@
     <link rel="stylesheet" href="css/Idiomas.css?v=083cee">
     <link rel="stylesheet" href="css/Descargas.css?v=084pg38">
     <link rel="stylesheet" href="css/InterfaceGCD.css?v=090sx21">
+    <link rel="stylesheet" href="css/MenuReworkGCD.css?v=091r7">
     <link rel="stylesheet" href="css/RendimientoGCD.css?v=090sx22">
     <link rel="stylesheet" href="css/MovilGCD.css?v=083t32">
     <link rel="stylesheet" href="css/ProyectosGCD.css?v=090sx20">
@@ -73,9 +74,10 @@
     <link rel="stylesheet" href="css/StyleCharacter.css?v=090sa1">
     <link rel="stylesheet" href="css/StyleCamera.css?v=090sg1">
     <link rel="stylesheet" href="css/StyleShader.css?v=090sh1">
-    <link rel="stylesheet" href="css/NavidadGCD.css?v=090b2">
+    <link rel="stylesheet" href="css/NavidadGCD.css?v=091r2">
+<link rel="stylesheet" href="css/PlayTestMinimalGCD.css?v=091r26">
 </head>
-<body class="portrait-allowed gcd-left-hidden">
+<body class="gcd-left-hidden">
     <div class="beta-badge">V0.9.0 B2 <span class="beta-badge-name">Shader Editor X Style Editor</span></div>
 
     <input type="file" id="import-fnfc-input" style="display: none;" onchange="procesarArchivoFNFC(this)">
@@ -118,7 +120,7 @@
                 <hr><button data-acc="newobj"><i class="fa-solid fa-square-plus"></i> Nuevo objeto<kbd></kbd></button><button data-acc="find"><i class="fa-solid fa-magnifying-glass"></i> Buscar objeto<kbd>Ctrl+F</kbd></button><button data-acc="none"><i class="fa-solid fa-ban"></i> No seleccionar nada<kbd>Ctrl+D</kbd></button></div></div>
             <div class="stg-menu"><button class="stg-menu-btn">Vista</button><div class="stg-drop">
                 <span class="stg-sub">Tema</span><button data-tema="light"><i class="fa-solid fa-check"></i> Claro</button><button data-tema="dark"><i class="fa-solid fa-check"></i> Oscuro</button>
-                <hr><button data-vista="chars"><i class="fa-solid fa-check"></i> Ver personajes</button><button data-vista="nombres"><i class="fa-solid fa-check"></i> Ver nombres</button><button data-vista="suelo"><i class="fa-solid fa-check"></i> Líneas del suelo</button><button data-vista="marcadores"><i class="fa-solid fa-check"></i> Marcadores de posición</button><button data-vista="camara"><i class="fa-solid fa-check"></i> Límites de cámara</button></div></div>
+                <hr><button data-vista="chars"><i class="fa-solid fa-check"></i> Ver personajes</button><button data-vista="nombres"><i class="fa-solid fa-check"></i> Ver nombres</button><button data-vista="suelo"><i class="fa-solid fa-check"></i> Líneas del suelo</button><button data-vista="marcadores"><i class="fa-solid fa-check"></i> Marcadores de posición</button><button data-vista="camara"><i class="fa-solid fa-check"></i> Límites de cámara</button><hr><button type="button" data-gcd-carpeta="1"><i class="fa-solid fa-folder-open"></i> Carpeta</button></div></div>
             <div class="stg-menu" data-bloq-prueba><button class="stg-menu-btn">Windows</button><div class="stg-drop">
                 <button data-win="graphic"><i class="fa-solid fa-check"></i> Gráfico del objeto</button><button data-win="anims"><i class="fa-solid fa-check"></i> Animaciones del objeto</button><button data-win="props"><i class="fa-solid fa-check"></i> Propiedades del objeto</button><hr><button data-win="char"><i class="fa-solid fa-check"></i> Propiedades del personaje</button><hr><button data-win="stage"><i class="fa-solid fa-check"></i> Ajustes del stage</button></div></div>
             <div class="stg-menu"><button class="stg-menu-btn" data-acc="guide">Ayuda</button></div>
@@ -138,7 +140,7 @@
                 <hr><button data-ae="salir"><i class="fa-solid fa-right-from-bracket"></i> Salir</button></div></div>
             <div class="ae-menu"><button class="ae-menu-btn">Vista</button><div class="ae-drop">
                 <button data-ae-tema="light"><i class="fa-solid fa-check"></i> Tema Claro</button>
-                <button data-ae-tema="dark"><i class="fa-solid fa-check"></i> Tema Oscuro</button></div></div>
+                <button data-ae-tema="dark"><i class="fa-solid fa-check"></i> Tema Oscuro</button><hr><button type="button" data-gcd-carpeta="1"><i class="fa-solid fa-folder-open"></i> Carpeta</button></div></div>
             <span class="ae-nombre" id="ae-nombre">Animation Editor · BF</span>
         </div>
         <div class="ae-cuerpo">
@@ -298,16 +300,6 @@
                     <div style="display: flex; align-items: center; gap: 12px; width: 45%;" id="zoom-setting-control">
                         <input type="range" id="setting-zoom" min="0.4" max="1" step="0.05" value="0.65" style="flex:1;" oninput="cambiarZoomDesdeAjustes(this.value)">
                         <span id="zoom-val-display" style="font-family: monospace; font-weight: bold; min-width: 35px; color: var(--text-main);">0.65</span>
-                    </div>
-                </div>
-                <div class="setting-item">
-                    <div class="setting-info">
-                        <div class="setting-name">Modo vertical</div>
-                        <div class="setting-desc">Permite usar el editor en orientación vertical sin pedir girar el celular.</div>
-                    </div>
-                    <div class="theme-selector-row">
-                        <div class="theme-select-card portrait-select-card active-theme" id="portrait-on-btn" onclick="setPortraitMode(true)"><i class="fa-solid fa-mobile-screen"></i> Activado</div>
-                        <div class="theme-select-card portrait-select-card" id="portrait-off-btn" onclick="setPortraitMode(false)"><i class="fa-solid fa-ban"></i> Desactivado</div>
                     </div>
                 </div>
                 <div class="setting-item gcd-apk-only" id="gcd-apk-testsong" hidden>
@@ -647,7 +639,8 @@
                 <div class="top-menu-btn" onclick="toggleMenuVista(event)">VISTA</div>
                 <div class="dropdown-menu dropdown-menu-wide">
                     <div class="dropdown-item dropdown-toggle" id="menu-item-tema" onclick="alternarTemaGCD()" title="Cambiar entre tema Oscuro y Claro"><i class="fa-solid fa-circle-half-stroke" style="margin-right: 6px; color: #ffdf00;"></i><span class="dropdown-label">Tema: Oscuro</span><span class="dropdown-check"><i class="fa-solid fa-check"></i></span></div>
-                    <div class="dropdown-item" id="menu-item-fnfgcd" onclick="abrirFNFGCD()" title="Jugar el chart actual en FNF GCD (Inst, Voces y Chart)"><i class="fa-solid fa-gamepad" style="margin-right: 6px; color: #ff91f1;"></i><span class="dropdown-label">FNF GCD (Prueba)</span></div>
+                    <div class="dropdown-item" id="menu-item-fnfgcd" onclick="abrirFNFGCD()" title="PlayTest: song actual (PC)"><i class="fa-solid fa-gamepad" style="margin-right: 6px; color: #ff91f1;"></i><span class="dropdown-label">PlayTest</span></div>
+                    <div class="dropdown-item" id="menu-item-playtest-minimal" onclick="abrirPlayTestMinimalGCD()" title="PlayTest (Minimal Mode)"><i class="fa-solid fa-arrows-up-down-left-right" style="margin-right: 6px; color: #5de7ff;"></i><span class="dropdown-label">PlayTest (Minimal Mode)</span></div>
                     <div class="dropdown-divider"></div>
                     <div class="dropdown-item dropdown-toggle" id="menu-item-downscroll" onclick="alternarDownscrollGCD()"><i class="fa-solid fa-arrow-down" style="margin-right:6px;color:#5de7ff"></i> Downscroll <span class="dropdown-check" id="check-downscroll"><i class="fa-solid fa-check"></i></span></div>
                     <div class="dropdown-item dropdown-toggle" id="menu-item-waveforms" onclick="alternarWaveformsVistaGCD()"><i class="fa-solid fa-wave-square" style="margin-right:6px;color:#ff91f1"></i> Waveforms <span class="dropdown-check" id="check-waveforms"><i class="fa-solid fa-check"></i></span></div>
@@ -656,6 +649,7 @@
                     <div class="dropdown-item" onclick="zoomGrillaGCD(-1)"><i class="fa-solid fa-magnifying-glass-minus" style="margin-right:6px"></i> Zoom Out</div>
                     <div class="dropdown-item" onclick="zoomGrillaGCD(0)"><i class="fa-solid fa-compress" style="margin-right:6px"></i> Reset Zoom</div>
                     <div class="dropdown-item" onclick="abrirVentanaTimingGCD()"><i class="fa-solid fa-clock" style="margin-right:6px;color:#ff7ab8"></i> Timing</div>
+                    <div class="dropdown-item" data-gcd-carpeta="1" onclick="window.gcdAbrirVistaCarpetaMod && window.gcdAbrirVistaCarpetaMod()"><i class="fa-solid fa-folder-open" style="margin-right:6px;color:#ffd166"></i> Carpeta</div>
                 </div>
             </div>
             <div class="top-menu-btn audio-tab-btn" id="audio-tab-btn" role="button" aria-pressed="false" title="Mostrar / ocultar el panel de audio" onclick="alternarPanelAudioGCD()">AUDIO</div>
@@ -1108,7 +1102,7 @@
         </div>
     </div>
 
-    <!-- V0.8.2 Event Update: WINDOWS > Evento de Notas (js/NoteEvents.js) -->
+    <!-- V0.8.2 Event Update: WINDOWS > Evento de Notas (js/NoteEvents.js?v=091r13) -->
     <div class="floating-editor-window note-events-window" id="note-events-window" role="dialog" aria-labelledby="note-events-window-title" aria-hidden="true">
         <div class="floating-window-header" id="note-events-window-header">
             <div class="floating-window-title" id="note-events-window-title"><i class="fa-solid fa-star"></i> Evento de Notas</div>
@@ -1138,7 +1132,7 @@
         </div>
     </div>
 
-    <!-- V0.8.2 Event Update: WINDOWS > Visualizar personajes (js/VisualizarPersonajes.js) -->
+    <!-- V0.8.2 Event Update: WINDOWS > Visualizar personajes (js/VisualizarPersonajes.js?v=091r19) -->
     <div class="char-preview-window opponent" id="char-window-opponent" data-lado="opponent" role="dialog" aria-label="Personaje Opponent" aria-hidden="true">
         <div class="char-preview-header">
             <span class="char-preview-title"><i class="fa-solid fa-skull"></i> Opponent<span class="char-preview-name" id="char-name-opponent"></span></span>
@@ -1449,47 +1443,47 @@
     <script src="js/ModalesGCD.js?v=083g"></script>
     <script src="js/variables.js?v=082m"></script>
     <script src="js/audio.js?v=084pg42"></script>
-    <script src="js/charter.js?v=084pg42"></script>
+    <script src="js/charter.js?v=091r17"></script>
     <script src="js/EditorAcciones.js?v=084pg35"></script>
     <script src="js/EasingGCD.js?v=082m"></script>
     <script src="js/EventosGCD.js?v=084pg35"></script>
     <script src="js/TimingGCD.js?v=084pg42"></script>
     <script src="js/Preview4UI.js?v=084pg35"></script>
-    <script src="js/AnimateAtlas.js?v=083pg13"></script>
-    <script src="js/VisualizarPersonajes.js?v=084pg35"></script>
-    <script src="js/NoteEvents.js?v=083pg20"></script>
+    <script src="js/AnimateAtlas.js?v=091r12"></script>
+    <script src="js/VisualizarPersonajes.js?v=091r20"></script>
+    <script src="js/NoteEvents.js?v=091r13"></script>
     <script src="js/ImportarEventos.js?v=082n3"></script>
     <script src="js/astc.js?v=082n3"></script>
     <script src="js/ImagenesASTC.js?v=090sx5"></script>
     <script src="js/ModoLibre.js?v=083pg14"></script>
-    <script src="js/PilaNotas.js?v=083pg22"></script>
+    <script src="js/PilaNotas.js?v=091r17"></script>
     <script src="js/CharteoRapido.js?v=084pg35"></script>
     <script src="js/SeleccionDistancia.js?v=082r5"></script>
-    <script src="js/GestoSustainGCD.js?v=084pg35"></script>
-    <script src="js/ImportChart.js?v=084pg42"></script>
+    <script src="js/GestoSustainGCD.js?v=091r17"></script>
+    <script src="js/ImportChart.js?v=091r17"></script>
     <script src="js/archivador.js?v=084pg42"></script>
     <script src="js/Variaciones.js?v=083pg20"></script>
     <script src="js/ImportarJsonGCD.js?v=083pg14"></script>
     <script src="js/StageDefaults.js?v=083f"></script>
     <script src="js/StageEditor.js?v=083pg13"></script>
-    <script src="js/StageEditorV5.js?v=084pg35"></script>
+    <script src="js/StageEditorV5.js?v=091r13"></script>
     <script src="js/StageImportar.js?v=084pg35"></script>
     <script src="js/StagePersonajes.js?v=083pg13"></script>
     <script src="js/StageArchivar.js?v=083t42"></script>
-    <script src="js/StageVertical.js?v=083o"></script>
     <script src="js/AnimationEditor.js?v=084pg35"></script>
-    <script src="js/AnimationImportar.js?v=090sx5"></script>
+    <script src="js/AnimationImportar.js?v=091r11"></script>
     <script src="js/AnimationR3.js?v=084pg35"></script>
     <script src="js/AnimationR4.js?v=083t32"></script>
 <script src="js/AnimationR5.js?v=083z"></script>
 <script src="js/AnimationR6.js?v=083z2"></script>
-<script src="js/AnimationVertical.js?v=083z2"></script>
 <script src="js/CameraHScript.js?v=083cee"></script>
 <script src="js/CameraScripts.js?v=084pg35"></script>
-<script src="js/CameraEditor.js?v=090sx15"></script>
+<script src="js/CameraEditor.js?v=091r13"></script>
 <script src="js/ShaderEditor.js?v=090sx19"></script>
-    <script src="js/menu.js?v=084pg42"></script>
-    <script src="js/GCDUpdate.js?v=084pg35"></script>
+    <script src="js/menu.js?v=091r23"></script>
+    <script src="js/FnfLauncherGCD.js?v=091r23"></script>
+    <script src="js/PlayTestMinimalGCD.js?v=091r27"></script>
+    <script src="js/GCDUpdate.js?v=091r16"></script>
 <script src="js/Tema.js?v=082r5b"></script>
 <script src="js/PantallaCompleta.js?v=084pg35"></script>
 <script src="js/IconosGCD.js?v=083t42"></script>
@@ -1502,14 +1496,17 @@
 <script src="js/TemasEditoresGCD.js?v=084pg35"></script>
 <script src="js/PantallaCarga.js?v=083t32"></script>
 <script src="js/Descargas.js?v=084pg41"></script>
-<script src="js/i18n-en.js?v=084pg36"></script>
-<script src="js/i18n-pt.js?v=084pg36"></script>
+<script src="js/i18n-en.js?v=091r26"></script>
+<script src="js/i18n-pt.js?v=091r26"></script>
 <script src="js/i18n.js?v=083t38"></script>
 <script src="js/InterfaceGCD.js?v=090sx21"></script>
+<script src="js/MenuReworkGCD.js?v=091r7"></script>
+<script src="js/HxcVisualAnalyzer.js?v=091r13"></script>
+<script src="js/ModsReworkGCD.js?v=091r22"></script>
 <script src="js/ProyectosGCD.js?v=090sx20"></script>
 <script src="js/ComodidadGCD.js?v=083pg11"></script>
 <script src="js/SoporteGCD.js?v=084pg42"></script>
 <script src="js/RendimientoGCD.js?v=090sx22"></script>
-    <script src="js/NavidadGCD.js?v=090b2"></script>
+    <script src="js/NavidadGCD.js?v=091r2"></script>
 </body>
 </html>

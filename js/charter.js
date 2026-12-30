@@ -579,16 +579,10 @@ function actualizarAlturaScroll() {
     if (typeof sincronizarVentanaGrillaGCD === "function") sincronizarVentanaGrillaGCD(true);
 }
 
-const GRID_OVERSCAN_GCD = 8;
+// rework-42: solo se dibujan las filas visibles + 3 líneas arriba y 3 abajo.
+const GRID_OVERSCAN_GCD = 3;
 function margenVentanaPasosGCD() {
-    const bpm = (currentChartData && currentChartData.bpm > 0) ? currentChartData.bpm : 120;
-    const z = (typeof globalZoomFactor === "number" && globalZoomFactor > 0) ? globalZoomFactor : 1;
-    let beats = 2;
-    if (bpm >= 160) beats += 0.5;
-    if (bpm >= 220) beats += 0.5;
-    if (z >= 1) beats += 0.5;
-    if (beats > 3) beats = 3;
-    return Math.round(beats * 4);
+    return GRID_OVERSCAN_GCD;
 }
 let _gridColsGCD = {};
 let _gridColOutersGCD = {};
@@ -620,7 +614,8 @@ function _getGrillaGCD() {
 }
 function _getWsHeightGCD(ws) {
     if (!ws) return 0;
-    if (!_wsHeightCacheGCD || !(typeof isPlaying !== "undefined" && isPlaying)) {
+    // rework-42: alto en caché (clientHeight fuerza layout); se invalida al cambiar el tamaño.
+    if (!_wsHeightCacheGCD) {
         const h = ws.clientHeight;
         if (h > 0) _wsHeightCacheGCD = h;
     }
@@ -669,11 +664,10 @@ function programarVentanaGrillaGCD() {
     // Siempre aplicar el offset continuo este frame; el reciclo de filas puede esperar al rAF.
     pinCapasViewportGCD();
     const peek = peekFilasVentanaGCD();
-    if (peek && _gridWinGCD.filas === (currentChartData && currentChartData.totalRows)) {
-        const margen = (typeof isPlaying !== "undefined" && isPlaying) ? (_esApkMovilGCD ? 14 : 6) : 0;
-        if (Math.abs(peek[0] - _gridWinGCD.f0) <= margen && Math.abs(peek[1] - _gridWinGCD.f1) <= margen) {
-            return;
-        }
+    // rework-42: con solo 3 líneas de margen la ventana se actualiza línea por línea.
+    if (peek && _gridWinGCD.filas === (currentChartData && currentChartData.totalRows)
+        && peek[0] === _gridWinGCD.f0 && peek[1] === _gridWinGCD.f1) {
+        return;
     }
     if (_gridWinRafGCD) return;
     _gridWinRafGCD = requestAnimationFrame(() => {
@@ -691,11 +685,54 @@ function pasosCompasGrillaGCD() {
 }
 
 const _poolCeldasGCD = [];
+// rework-42: pool de piezas de flechas (círculo, cola, extras, contador, marca de kind) para no crear/destruir nodos.
+const _poolPiezasGCD = { circulo: [], sustain: [], extra: [], badge: [], kind: [], orphan: [] };
+const _POOL_MAX_GCD = 600;
+function tomarPiezaGCD(tipo) {
+    const pool = _poolPiezasGCD[tipo];
+    return (pool && pool.pop()) || null;
+}
+function guardarPiezaGCD(tipo, el) {
+    const pool = _poolPiezasGCD[tipo];
+    if (pool && pool.length < _POOL_MAX_GCD) pool.push(el);
+}
+function tipoPiezaGCD(el) {
+    const cl = el.classList;
+    if (cl.contains("sustain-orphan")) return "orphan";
+    if (cl.contains("grid-note-circle")) return "circulo";
+    if (cl.contains("sustain-line")) return "sustain";
+    if (cl.contains("nota-extra")) return "extra";
+    if (cl.contains("nota-pila-badge")) return "badge";
+    if (cl.contains("note-kind-badge")) return "kind";
+    return null;
+}
+function reciclarPiezasGCD(padre) {
+    let el = padre.firstChild;
+    while (el) {
+        const sig = el.nextSibling;
+        if (el.nodeType === 1) {
+            const tipo = tipoPiezaGCD(el);
+            if (tipo) {
+                padre.removeChild(el);
+                if (tipo === "extra") reciclarPiezasGCD(el);
+                guardarPiezaGCD(tipo, el);
+            }
+        }
+        el = sig;
+    }
+}
+function reciclarCeldaGCD(el) {
+    if (el.classList.contains("grid-cell-lead")) return;
+    reciclarPiezasGCD(el);
+    if (_poolCeldasGCD.length < 400) _poolCeldasGCD.push(el);
+}
+window.GCDPoolPiezas = { tomar: tomarPiezaGCD, guardar: guardarPiezaGCD, reciclar: reciclarPiezasGCD };
 function crearCeldaVirtualGCD(col, f, c, esEvento, stepsPerBeat, stepsPerMeasure) {
     const filasGuia = (typeof FILAS_GUIA_INICIO_GCD === "number") ? FILAS_GUIA_INICIO_GCD : 2;
     const cell = _poolCeldasGCD.pop() || document.createElement("div");
     cell.className = "grid-cell";
     cell.removeAttribute("title");
+    reciclarPiezasGCD(cell);
     while (cell.firstChild) cell.removeChild(cell.firstChild);
     cell.style.position = "absolute";
     cell.style.top = ((f + filasGuia) * alturaCelda) + "px";
@@ -760,9 +797,6 @@ function sincronizarVentanaGrillaGCD(force) {
     recortar(_gridEventOuterGCD, _gridEventColGCD);
 
     const { stepsPerBeat, stepsPerMeasure } = pasosCompasGrillaGCD();
-    const keep = new Set();
-    for (let f = f0; f <= f1; f++) keep.add(f);
-
     const syncCol = (col, c, esEvento) => {
         const created = [];
         if (!col) return created;
@@ -779,9 +813,9 @@ function sincronizarVentanaGrillaGCD(force) {
                 const dash = id.indexOf("-", 5);
                 if (id.indexOf("cell-") === 0 && dash > 5) f = parseInt(id.slice(5, dash), 10);
             }
-            if (!Number.isFinite(f) || f < 0 || !keep.has(f)) {
+            if (!Number.isFinite(f) || f < 0 || f < f0 || f > f1) {
                 el.remove();
-                if (_poolCeldasGCD.length < 400) _poolCeldasGCD.push(el);
+                reciclarCeldaGCD(el);
             }
             else have.add(f);
         }
@@ -800,11 +834,9 @@ function sincronizarVentanaGrillaGCD(force) {
     }
     const nuevosEv = syncCol(_gridEventColGCD, 0, true);
 
-    let indice = null;
     if (nuevasNotas.length && typeof pintarCeldaNotasGCD === "function") {
-        const notes = (typeof notasActualesGCD === "function") ? notasActualesGCD() : (currentChartData.notes || {});
-        if (typeof indiceCeldasNotas === "function") indice = indiceCeldasNotas(notes);
-        for (let i = 0; i < nuevasNotas.length; i++) pintarCeldaNotasGCD(nuevasNotas[i][0], nuevasNotas[i][1], indice);
+        // Sin índice global: cada casilla busca sus flechas por clave (O(pila)), sin recorrer todo el chart.
+        for (let i = 0; i < nuevasNotas.length; i++) pintarCeldaNotasGCD(nuevasNotas[i][0], nuevasNotas[i][1], null);
     }
     if (nuevosEv.length && typeof pintarFilaEventosGCD === "function") {
         for (let i = 0; i < nuevosEv.length; i++) pintarFilaEventosGCD(nuevosEv[i]);
@@ -849,7 +881,13 @@ function pintarColasEventoHuerfanasGCD(f0, f1) {
 
 let _susCacheNotes = null;
 let _susCacheList = null;
+let _susCacheRev = -1;
+let _susCacheCount = -1;
+let _gcdNotasRev = 0;
 function listaSustainsGCD(notes) {
+    let n = 0;
+    for (const k in notes) n++;
+    if (_susCacheList && _susCacheNotes === notes && _susCacheRev === _gcdNotasRev && _susCacheCount === n) return _susCacheList;
     const out = [];
     for (const key in notes) {
         const nota = notes[key];
@@ -863,6 +901,8 @@ function listaSustainsGCD(notes) {
     out.sort((a, b) => a.f - b.f);
     _susCacheNotes = notes;
     _susCacheList = out;
+    _susCacheRev = _gcdNotasRev;
+    _susCacheCount = n;
     return out;
 }
 
@@ -872,7 +912,7 @@ function pintarSustainsHuerfanosGCD(f0, f1) {
         const inner = cols[c];
         if (!inner) continue;
         const olds = inner.querySelectorAll(".sustain-orphan");
-        for (let i = 0; i < olds.length; i++) olds[i].remove();
+        for (let i = 0; i < olds.length; i++) { olds[i].remove(); guardarPiezaGCD("orphan", olds[i]); }
     }
     if (!currentChartData) return;
     const notes = (typeof notasActualesGCD === "function") ? notasActualesGCD() : (currentChartData.notes || {});
@@ -912,7 +952,7 @@ function pintarSustainsHuerfanosGCD(f0, f1) {
         if (f + len < winF0) continue;
         const inner = cols[c];
         if (!inner) continue;
-        const line = document.createElement("div");
+        const line = tomarPiezaGCD("orphan") || document.createElement("div");
         line.className = "sustain-line sustain-orphan sustain-col-" + (c % 4);
         line.style.top = ((f + filasGuia) * alturaCelda + 22) + "px";
         line.style.height = (len * alturaCelda) + "px";
@@ -1643,6 +1683,7 @@ let _gcdNotasIndiceTC = "";
 
 function marcarIndiceNotasSucioGCD() {
     _gcdNotasIndiceSucio = true;
+    _gcdNotasRev++;
 }
 
 function asegurarIndiceNotasTiempoGCD() {

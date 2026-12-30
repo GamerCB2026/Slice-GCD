@@ -246,6 +246,7 @@ function escribirNotaChart(key, valor) {
     } else delete notes[key];
     if (t) t.notas.get(key).despues = clonarDatoEditor(valor || null);
     repintarCeldaNota(key);
+    if (typeof marcarIndiceNotasSucioGCD === "function") marcarIndiceNotasSucioGCD();
     // pg28: al borrar, limpia índice y colas huérfanas para que no queden notas fantasma.
     if (!valor) {
         if (typeof marcarIndiceNotasSucioGCD === "function") marcarIndiceNotasSucioGCD();

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'slice-gcd-v091-b2-rework-41';
+const CACHE_NAME = 'slice-gcd-v091-b2-rework-42';
 const CORE_ASSETS = [
   './js/HxcVisualAnalyzer.js?v=091r13', './js/ModsReworkGCD.js?v=091r41', './js/FnfLauncherGCD.js?v=091r41', './js/menu.js?v=091r23', './js/PlayTestMinimalGCD.js?v=091r40', './css/PlayTestMinimalGCD.css?v=091r40', './js/MenuReworkGCD.js?v=091r35', './css/MenuReworkGCD.css?v=091r41',
   './js/MenuReworkGCD.js?v=091r2', './css/NavidadGCD.css?v=091r2', './js/NavidadGCD.js?v=091r2',

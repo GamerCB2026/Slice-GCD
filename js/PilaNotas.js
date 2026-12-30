@@ -138,19 +138,35 @@ function grupoPrincipalCelda(grupos) {
 
 // ---------- pintado ----------
 function limpiarCeldaNotasGCD(cell) {
-    cell.querySelectorAll(".grid-note-circle, .sustain-line, .note-kind-badge, .nota-extra, .nota-pila-badge").forEach((el) => el.remove());
+    // rework-42: las piezas quitadas vuelven al pool (se reutilizan al pintar otra casilla).
+    const piezas = cell.querySelectorAll(".grid-note-circle, .sustain-line, .note-kind-badge, .nota-extra, .nota-pila-badge");
+    const pool = window.GCDPoolPiezas;
+    piezas.forEach((el) => {
+        if (!el.parentNode) return;
+        el.parentNode.removeChild(el);
+        if (!pool) return;
+        const cl = el.classList;
+        if (cl.contains("nota-extra")) { pool.reciclar(el); pool.guardar("extra", el); }
+        else if (cl.contains("grid-note-circle")) pool.guardar("circulo", el);
+        else if (cl.contains("sustain-line")) pool.guardar("sustain", el);
+        else if (cl.contains("nota-pila-badge")) pool.guardar("badge", el);
+        else if (cl.contains("note-kind-badge")) pool.guardar("kind", el);
+    });
     cell.classList.remove("nota-multi", "nota-pila");
     delete cell.dataset.notaCount;
 }
 
 function crearCirculoNotaGCD(contenedor, nota, c) {
-    const circulo = document.createElement("div");
-    circulo.className = `grid-note-circle note-col-${c % 4}`;
+    const pool = window.GCDPoolPiezas;
+    const circulo = (pool && pool.tomar("circulo")) || document.createElement("div");
+    circulo.className = "grid-note-circle note-col-" + (c % 4);
+    circulo.removeAttribute("style");
     contenedor.appendChild(circulo);
     const len = Math.max(0, parseFloat(nota && nota.len) || 0);
     if (len > 0) {
-        const line = document.createElement("div");
+        const line = (pool && pool.tomar("sustain")) || document.createElement("div");
         line.className = "sustain-line sustain-col-" + (c % 4);
+        line.removeAttribute("style");
         line.style.height = len * alturaCelda + "px";
         contenedor.appendChild(line);
     }
@@ -158,7 +174,8 @@ function crearCirculoNotaGCD(contenedor, nota, c) {
 }
 
 function crearBadgePilaGCD(contenedor, n) {
-    const b = document.createElement("span");
+    const pool = window.GCDPoolPiezas;
+    const b = (pool && pool.tomar("badge")) || document.createElement("span");
     b.className = "nota-pila-badge";
     b.textContent = `×${n}`;
     b.title = `${n} flechas en el mismo punto`;
@@ -196,8 +213,10 @@ function pintarCeldaNotasGCD(f, c, indice) {
         if (g === principal) return;
         cell.classList.add("nota-multi");
         const nota = notes[g.top];
-        const wrap = document.createElement("div");
+        const poolX = window.GCDPoolPiezas;
+        const wrap = (poolX && poolX.tomar("extra")) || document.createElement("div");
         wrap.className = "nota-extra";
+        wrap.removeAttribute("style");
         wrap.dataset.notaKey = g.top;
         const circ = crearCirculoNotaGCD(wrap, nota, c);
         cell.appendChild(wrap);

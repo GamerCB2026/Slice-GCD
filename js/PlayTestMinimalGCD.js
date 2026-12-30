@@ -1231,7 +1231,11 @@
       actualizarCountdown(tiempoMs());
       dibujar(ahora);
     } else {
-      if (!S.pausaDibujada) { dibujar(S.pausaT0); S.pausaDibujada = true; }
+      if (!S.pausaDibujada) {
+        dibujar(S.pausaT0); S.pausaDibujada = true;
+        if (S.movil && S.animPausa && ahora - S.pausaT0 >= 900) { S.animPausa.terminada = false; }
+      }
+      if (S.movil) dibujarAnimPausa(ahora);
       animarPausa(ahora);
     }
     S.raf = requestAnimationFrame(bucle);
@@ -1401,6 +1405,11 @@
     if (S.movil) limpiarToques();
     S.pausaT0 = performance.now();
     S.pausaDibujada = false;
+    if (S.movil && S.botonPausa && S.bp) {
+      var animPausa = S.animPausa || prepararAnimPausa();
+      animPausa.terminada = false;
+      dibujarAnimPausa(S.pausaT0);
+    }
     S.sel = 0;
     textoScroll();
     S.root.querySelector("#ptm-pausa").hidden = false;
@@ -1434,6 +1443,7 @@
     }
     S.pausado = false;
     S.root.querySelector("#ptm-pausa").hidden = true;
+    if (S.movil) S.bpFadeT = performance.now();
     if (S.sinAudio || S.entrada) S.relojT0 = performance.now();
     else if (typeof startWaPlayback === "function") startWaPlayback(tiempoMs() / 1000);
   }
@@ -1527,6 +1537,7 @@
     if (S.movil) limpiarToques();
     S.pausado = false;
     S.root.querySelector("#ptm-pausa").hidden = true;
+    S.bpFadeT = null;
     S.pausaDibujada = false;
     S.sel = 0;
     // Igual que al abrir: cuenta regresiva desde -5 beats.
@@ -1551,7 +1562,30 @@
     if (!lista.length) return null;
     return { img: r[0], frames: lista };
   }
-  // Animaciones de PlayState: idle = frame 0, hold = frame 5.
+  // FNF V-Slice: idle en PlayState; al pausar, PauseSubState reproduce pause0006..pause0032 a 24 fps.
+  function prepararAnimPausa() {
+    var A = S.animPausa;
+    if (!A) {
+      var c = document.createElement("canvas");
+      c.setAttribute("aria-hidden", "true");
+      c.style.position = "absolute";
+      c.style.left = "0";
+      c.style.top = "0";
+      c.style.pointerEvents = "none";
+      S.root.querySelector("#ptm-pausa").appendChild(c);
+      A = S.animPausa = { c: c, ctx: c.getContext("2d"), w: 0, h: 0, terminada: true };
+    }
+    var bp = S.bp;
+    A.w = 340 * S.esc; A.h = 340 * S.esc;
+    A.c.width = Math.max(1, Math.ceil(A.w * S.dpr));
+    A.c.height = Math.max(1, Math.ceil(A.h * S.dpr));
+    A.c.style.width = A.w + "px";
+    A.c.style.height = A.h + "px";
+    A.x = bp.x + bp.w / 2 - A.w / 2;
+    A.y = bp.y + bp.h / 2 - A.h / 2;
+    A.c.style.transform = "translate(" + A.x + "px," + A.y + "px)";
+    return A;
+  }
   function calcularBotonPausa() {
     if (!S.botonPausa) { S.bp = null; return; }
     var f0 = S.botonPausa.frames[0];
@@ -1559,15 +1593,65 @@
     var e = 0.8 * S.esc;
     var w = fw * e, h = fh * e;
     S.bp = { e: e, fw: fw, fh: fh, w: w, h: h, x: S.w - w - 35 * S.esc, y: 35 * S.esc };
+    if (S.animPausa) prepararAnimPausa();
+  }
+  function dibujarCirculoPausa(ctx, bp, sx, sy, alpha) {
+    if (alpha <= 0) return;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgb(173,173,173)";
+    ctx.beginPath();
+    ctx.ellipse(bp.w / 2, bp.h / 2, 237 * sx * S.esc / 2, 237 * sy * S.esc / 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  function dibujarFramePausa(ctx, idx, x, y, alpha) {
+    var B = S.botonPausa, bp = S.bp;
+    var f = B.frames[Math.min(idx, B.frames.length - 1)];
+    if (!ctx.imageSmoothingEnabled) ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(B.img, f.x, f.y, f.w, f.h, x - f.fx * bp.e, y - f.fy * bp.e, f.w * bp.e, f.h * bp.e);
+  }
+  function backInOutPausa(t) {
+    t *= 2;
+    if (t < 1) return t * t * (2.70158 * t - 1.70158) / 2;
+    t -= 2;
+    return (1 + t * t * (2.70158 * t + 1.70158)) / 2 + 0.5;
   }
   function dibujarBotonPausa(ctx, ahora) {
     var B = S.botonPausa, bp = S.bp;
     if (!B || !bp) return;
-    var idx = S.bpPress ? 5 : 0;
-    if (idx >= B.frames.length) idx = 0;
-    var f = B.frames[idx];
-    if (!ctx.imageSmoothingEnabled) ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(B.img, f.x, f.y, f.w, f.h, bp.x - f.fx * bp.e, bp.y - f.fy * bp.e, f.w * bp.e, f.h * bp.e);
+    var alpha = 1;
+    if (S.bpFadeT != null) {
+      var t = Math.max(0, Math.min(1, (ahora - S.bpFadeT) / 250));
+      alpha = 1 - Math.pow(1 - t, 4);
+      if (t >= 1) S.bpFadeT = null;
+    }
+    ctx.save();
+    ctx.translate(bp.x, bp.y);
+    dibujarCirculoPausa(ctx, bp, 0.84, 0.8, 0.1 * alpha);
+    dibujarFramePausa(ctx, 0, 0, 0, alpha);
+    ctx.restore();
+  }
+  function dibujarAnimPausa(ahora) {
+    if (!S.movil || !S.botonPausa || !S.bp) return;
+    var A = S.animPausa;
+    if (!A || A.terminada) return;
+    var t = Math.max(0, ahora - S.pausaT0);
+    var ctx = A.ctx, bp = S.bp;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, A.c.width, A.c.height);
+    if (t >= 900) { A.terminada = true; return; }
+    ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+    ctx.save();
+    ctx.translate(bp.x - A.x, bp.y - A.y);
+    var k = backInOutPausa(Math.min(1, t / 400));
+    var escala = 1.4 + (0.8 - 1.4) * k;
+    var ac = 0.4 * Math.pow(1 - Math.min(1, t / 600), 4);
+    dibujarCirculoPausa(ctx, bp, 0.84 * escala, 0.8 * escala, ac);
+    var ab = 1;
+    if (t >= 300) ab = Math.pow(1 - Math.min(1, (t - 300) / 600), 4);
+    var idx = Math.min(S.botonPausa.frames.length - 1, 6 + Math.floor(t / (1000 / 24)));
+    dibujarFramePausa(ctx, idx, 0, 0, ab);
+    ctx.restore();
   }
   function enBotonPausa(x, y) {
     var bp = S.bp;
@@ -1645,7 +1729,6 @@
     S.toques = {};
     S.dedos = [0, 0, 0, 0];
     S.gesto = null;
-    S.bpPress = 0;
   }
   function presionarCarrilTactil(lane) {
     S.dedos[lane]++;
@@ -1700,7 +1783,6 @@
     }
     if (enBotonPausa(x, y)) {
       S.toques[e.pointerId] = { lane: -1, pausa: true };
-      S.bpPress = e.pointerId;
       return;
     }
     var lane = carrilTocado(x, y);
@@ -1752,7 +1834,6 @@
     if (!tq) return;
     delete S.toques[e.pointerId];
     if (tq.pausa) {
-      if (S.bpPress === e.pointerId) S.bpPress = 0;
       if (e.type !== "pointercancel" && enBotonPausa(e.clientX, e.clientY)) pausar();
       return;
     }

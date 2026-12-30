@@ -1,12 +1,12 @@
 /* Slice GCD V0.9.1 B2 — PlayTest (Minimal Mode)
-   Modo de juego dentro de Slice GCD: fondo Menu.mp4 + strums/notas/sustains como FNF.
+   Modo de juego dentro de Slice GCD: fondo menu-bg.png + strums/notas/sustains como FNF.
    Canvas único + requestAnimationFrame; solo se dibujan las notas dentro de la ventana visible. */
 (function () {
   "use strict";
 
   var LS_DOWN = "slicegcd_playtest_minimal_downscroll";
   var LS_KEYS = "gcd_playtest_minimal_keys";
-  var FONDO = "Interfaz/Fondos/Menu.mp4";
+  var FONDO = "Interfaz/Fondos/menu-bg.png";
   var GH = "https://raw.githubusercontent.com/FunkinCrew/funkin.assets/main/";
   var DIRS = ["Left", "Down", "Up", "Right"];
   var HIT_MS = 160;       // ventana de golpe (como FNF: ±166 ms aprox.)
@@ -14,6 +14,20 @@
   var PX_PER_MS = 0.45;   // velocidad base de FNF
 
   var S = null; // estado activo
+
+  // Móvil: puntero principal táctil (pointer: coarse) o dispositivo solo táctil.
+  function esMovil() {
+    try {
+      if (window.matchMedia) {
+        if (window.matchMedia("(pointer: coarse)").matches) return true;
+        if ((navigator.maxTouchPoints || 0) > 0 && !window.matchMedia("(any-pointer: fine)").matches) return true;
+        return false;
+      }
+    } catch (e) {}
+    return (navigator.maxTouchPoints || 0) > 0;
+  }
+  var PAUSA_PNG = "Interfaz/Fondos/pause-button.png";
+  var PAUSA_XML = "Interfaz/Fondos/pause-button.xml";
 
   function tr(s) { try { return typeof window.gcdT === "function" ? window.gcdT(s) : (typeof window.t === "function" ? window.t(s) : s); } catch (e) { return s; } }
 
@@ -100,6 +114,27 @@
     }
     throw ultimo;
   }
+  // Igual que ghAsset pero sin reintentos: para rutas que pueden no existir (404 inmediato).
+  var faltantes = {};
+  async function ghUnaVez(path, convertir) {
+    if (faltantes[path]) throw new Error(path);
+    var c = await cacheGet(path);
+    if (c instanceof Blob && c.size) {
+      try { return await convertir(c); } catch (e) { await cacheWrite(path, null, true); }
+    }
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 15000);
+    try {
+      var res = await fetch(GH + path, ctrl ? { signal: ctrl.signal } : {});
+      if (res.status === 404) { faltantes[path] = true; throw new Error(path + ": 404"); }
+      if (!res.ok) throw new Error(path + ": " + res.status);
+      var b = await res.blob();
+      if (!b.size) throw new Error(path);
+      var valor = await convertir(b);
+      cacheWrite(path, b, false);
+      return valor;
+    } finally { clearTimeout(timer); }
+  }
   function blobImg(b) {
     return new Promise(function (ok, bad) {
       var url = URL.createObjectURL(b), im = new Image();
@@ -177,6 +212,299 @@
       a.src = url;
       a.load();
     });
+  }
+
+  // ---------- rework-38: notestyles (funkin, pixel y los del mod vinculado) ----------
+  // Rutas como FNF (Paths.hx): "lib:ruta" -> lib/images|sounds/ruta; "default" = preload;
+  // sin librería: shared, luego preload. Se busca primero en el mod vinculado y luego en GitHub.
+  var EXT_IMG = [".png", ".astc", ".ktx2", ".ktx", ".dds"];
+
+  function blobTexto(b) { return b.text(); }
+  function ghCrudo(path, conv) { return ghUnaVez(path, conv || (async function (b) { return b; })); }
+
+  async function contextoModMinimal() {
+    try {
+      var M = window.ModsReworkGCD;
+      if (!M || typeof M.obtenerContextoPruebaFNF !== "function") return null;
+      var c = await M.obtenerContextoPruebaFNF();
+      var a = c && c.activo;
+      if (!a || !Array.isArray(a.paths) || typeof a.leer !== "function") return null;
+      var mapa = new Map();
+      a.paths.forEach(function (p) {
+        var n = String(p || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        mapa.set(n.toLowerCase(), p);
+      });
+      // Mods dentro de una carpeta envoltorio (p. ej. "MiMod/data/...").
+      var prefijos = [""];
+      mapa.forEach(function (_, k) {
+        var m = /^([^/]+)\/(data|gameplay|shared|images|songs|preload|week[0-9a-z]+)\//.exec(k);
+        if (m && prefijos.indexOf(m[1] + "/") < 0) prefijos.push(m[1] + "/");
+      });
+      return { mapa: mapa, prefijos: prefijos, leer: a.leer, isPreview5: !!a.isPreview5, id: a.id };
+    } catch (e) { return null; }
+  }
+  async function modBlob(mod, cands) {
+    if (!mod) return null;
+    for (var i = 0; i < cands.length; i++) {
+      for (var j = 0; j < mod.prefijos.length; j++) {
+        var orig = mod.mapa.get(mod.prefijos[j] + cands[i].toLowerCase());
+        if (orig === undefined) continue;
+        try {
+          var b = await mod.leer(orig);
+          if (b && b.size) return { blob: b, ruta: mod.prefijos[j] + cands[i] };
+        } catch (e) {}
+      }
+    }
+    return null;
+  }
+  function partirRuta(ap) {
+    var s = String(ap || "").replace(/\\/g, "/");
+    var i = s.indexOf(":");
+    if (i > 0) {
+      var lib = s.slice(0, i);
+      if (lib === "default") lib = "preload";
+      return { lib: lib, ruta: s.slice(i + 1).replace(/^\/+/, "") };
+    }
+    return { lib: null, ruta: s.replace(/^\/+/, "") };
+  }
+  function candidatos(ap, tipo) {
+    var p = partirRuta(ap), r = p.ruta.replace(/\.(png|ogg|mp3)$/i, "");
+    var out = [];
+    function add(x) { if (x && out.indexOf(x) < 0) out.push(x); }
+    if (tipo === "imagen") {
+      var bases = [];
+      if (p.lib) bases.push(p.lib + "/images/" + r, "assets/" + p.lib + "/images/" + r);
+      else if (/^(gameplay|ui|images)\//i.test(r)) bases.push(r);
+      else bases.push("shared/images/" + r, "preload/images/" + r, "images/" + r, r);
+      bases.forEach(function (b) { EXT_IMG.forEach(function (e) { add(b + e); }); });
+    } else if (tipo === "xml") {
+      var bx = [];
+      if (p.lib) bx.push(p.lib + "/images/" + r, "assets/" + p.lib + "/images/" + r);
+      else if (/^(gameplay|ui|images)\//i.test(r)) bx.push(r);
+      else bx.push("shared/images/" + r, "preload/images/" + r, "images/" + r, r);
+      bx.forEach(function (b) { add(b + ".xml"); });
+    } else if (tipo === "sonido") {
+      var bs = [];
+      if (p.lib) bs.push(p.lib + "/sounds/" + r, "assets/" + p.lib + "/sounds/" + r, p.lib + "/music/" + r);
+      else if (/^(gameplay|ui|sounds)\//i.test(r)) bs.push(r);
+      else bs.push("shared/sounds/" + r, "preload/sounds/" + r, "sounds/" + r, r);
+      var ogg = !!new Audio().canPlayType('audio/ogg; codecs="vorbis"');
+      bs.forEach(function (b) { (ogg ? [".ogg", ".mp3"] : [".mp3", ".ogg"]).forEach(function (e) { add(b + e); }); });
+    } else if (tipo === "atlas") {
+      // Carpeta Animate atlas (Animation.json + spritemap).
+      if (p.lib) add(p.lib + "/images/" + r);
+      else add(r);
+    }
+    return out;
+  }
+  async function buscarBlob(mod, ap, tipo) {
+    var cands = candidatos(ap, tipo);
+    var m = await modBlob(mod, cands);
+    if (m) return m.blob;
+    for (var i = 0; i < cands.length; i++) {
+      try { return await ghCrudo(cands[i]); } catch (e) {}
+    }
+    return null;
+  }
+  async function buscarJson(mod, cands) {
+    var m = await modBlob(mod, cands);
+    if (m) { try { return JSON.parse((await m.blob.text()).replace(/^\uFEFF/, "")); } catch (e) {} }
+    for (var i = 0; i < cands.length; i++) {
+      try { return JSON.parse((await ghCrudo(cands[i], blobTexto)).replace(/^\uFEFF/, "")); } catch (e) {}
+    }
+    return null;
+  }
+  async function imagenDeBlob(b) {
+    if (typeof normalizarImagenGCD === "function") { try { b = await normalizarImagenGCD(b); } catch (e) {} }
+    if (typeof normalizarImagenDDS === "function") { try { b = await normalizarImagenDDS(b); } catch (e) {} }
+    return blobImg(b);
+  }
+
+  // Frames por prefijo como Flixel (addByPrefix): empieza por el prefijo; si hay con sufijo numérico, solo esos.
+  function framesPrefijo(frames, prefijo) {
+    var keys = Object.keys(frames).sort();
+    var p = String(prefijo || "");
+    var todos = keys.filter(function (k) { return k.slice(0, p.length) === p; });
+    var num = todos.filter(function (k) { return /^\d*$/.test(k.slice(p.length)); });
+    return num.length ? num : todos;
+  }
+
+  // Atlas sparrow (png+xml), imagen suelta, cuadrícula pixel o Animate atlas.
+  async function cargarAtlasEstilo(mod, ap, renderType) {
+    if (!ap) return null;
+    var imgBlob = await buscarBlob(mod, ap, "imagen");
+    if (imgBlob && renderType !== "animateatlas") {
+      var img = await imagenDeBlob(imgBlob);
+      var xmlBlob = await buscarBlob(mod, ap, "xml");
+      if (xmlBlob) {
+        var frames = parseAtlas(await xmlBlob.text());
+        if (Object.keys(frames).length) return { tipo: "sparrow", img: img, frames: frames };
+      }
+      return { tipo: "imagen", img: img, frames: null };
+    }
+    if (typeof atlasParsearAnimacion === "function") {
+      var base = candidatos(ap, "atlas")[0];
+      var animJson = await buscarJson(mod, [base + "/Animation.json"]);
+      if (animJson) {
+        var modelo = atlasParsearAnimacion(animJson);
+        var mapas = [];
+        if (mod) mod.mapa.forEach(function (_, k) {
+          mod.prefijos.forEach(function (pre) {
+            if (k.indexOf(pre + base.toLowerCase() + "/spritemap") === 0 && /\.json$/.test(k)) mapas.push(k.slice(pre.length));
+          });
+        });
+        if (!mapas.length) mapas.push(base + "/spritemap1.json");
+        var cargo = false;
+        for (var i = 0; i < mapas.length; i++) {
+          var sm = await buscarJson(mod, [mapas[i]]);
+          if (!sm) continue;
+          var spr = atlasLeerSpritemap(sm);
+          var pngRuta = mapas[i].replace(/\.json$/i, ".png");
+          var pb = await modBlob(mod, [pngRuta]);
+          var pblob = pb ? pb.blob : null;
+          if (!pblob) { try { pblob = await ghCrudo(pngRuta); } catch (e) {} }
+          if (!pblob) continue;
+          atlasAgregarSpritemap(modelo, spr, await imagenDeBlob(pblob));
+          cargo = true;
+        }
+        if (cargo) return { tipo: "animate", modelo: modelo };
+      }
+    }
+    if (imgBlob) return { tipo: "imagen", img: await imagenDeBlob(imgBlob), frames: null };
+    return null;
+  }
+
+  // Cuadrícula pixel (sin XML): arrows-pixels = 4 columnas de 17px; filas static / nota / press / confirm.
+  function atlasCuadriculaPixel(atlas) {
+    if (!atlas || atlas.tipo !== "imagen") return atlas;
+    var img = atlas.img, cw = img.naturalWidth / 4, ch = cw;
+    var filas = Math.floor(img.naturalHeight / ch + 0.001);
+    var frames = {};
+    function poner(nombre, col, fila) {
+      if (fila >= filas) return;
+      frames[nombre] = { x: col * cw, y: fila * ch, w: cw, h: ch, fx: 0, fy: 0, fw: cw, fh: ch };
+    }
+    DIRS.forEach(function (d, c) {
+      poner("static" + d + "0001", c, 0);
+      poner("note" + d + "0001", c, 1);
+      poner("pressed" + d + "0001", c, 1);
+      poner("pressed" + d + "0002", c, Math.min(2, filas - 1));
+      poner("confirm" + d + "0001", c, Math.min(3, filas - 1));
+      poner("confirm" + d + "0002", c, Math.min(4, filas - 1));
+    });
+    atlas.tipo = "sparrow"; atlas.frames = frames;
+    return atlas;
+  }
+
+  function notaEstiloId() {
+    var cd = currentChartData || {};
+    if (typeof window.noteStyleActualGCD === "function") { var v = window.noteStyleActualGCD(cd); if (v) return String(v); }
+    if (typeof cd.noteStyle === "string" && cd.noteStyle) return cd.noteStyle;
+    if (cd.metaExtra && typeof cd.metaExtra.noteStyle === "string" && cd.metaExtra.noteStyle) return cd.metaExtra.noteStyle;
+    return "funkin";
+  }
+
+  async function leerNoteStyleJson(mod, id) {
+    id = String(id || "").trim();
+    if (!id || /[\\/]/.test(id)) return null;
+    var bajo = id.toLowerCase();
+    var cands = ["data/notestyles/" + id + ".json", "preload/data/notestyles/" + id + ".json",
+      "gameplay/notestyles/" + id + ".json", "gameplay/notestyles/" + id + "/" + id + ".json"];
+    if (mod) {
+      // Coincidencia sin distinguir mayúsculas.
+      mod.mapa.forEach(function (_, k) {
+        var m = /(?:^|\/)(?:data|gameplay)\/notestyles\/([^/]+?)(?:\/([^/]+))?\.json$/.exec(k);
+        if (!m) return;
+        var nombre = m[2] !== undefined ? (m[1] === m[2] ? m[1] : null) : m[1];
+        if (nombre === bajo && cands.indexOf(k) < 0) cands.unshift(k);
+      });
+    }
+    var j = await buscarJson(mod, cands);
+    if (!j && (bajo === "funkin" || bajo === "pixel")) j = await buscarJson(null, ["preload/data/notestyles/" + bajo + ".json"]);
+    return j;
+  }
+
+  // Cadena del estilo + fallbacks (el hijo pisa al padre, clave por clave).
+  async function cadenaNoteStyle(mod, id) {
+    var cadena = [], visto = {}, actual = id;
+    for (var i = 0; i < 8 && actual && !visto[actual]; i++) {
+      visto[actual] = true;
+      var j = await leerNoteStyleJson(mod, actual);
+      if (!j) break;
+      cadena.push({ id: actual, json: j });
+      actual = typeof j.fallback === "string" && j.fallback ? j.fallback : null;
+    }
+    if (!cadena.length || String(cadena[cadena.length - 1].id).toLowerCase() !== "funkin") {
+      var f = await leerNoteStyleJson(null, "funkin");
+      if (f && !visto.funkin) cadena.push({ id: "funkin", json: f });
+    }
+    return cadena;
+  }
+  function assetEstilo(cadena, clave) {
+    for (var i = 0; i < cadena.length; i++) {
+      var a = cadena[i].json && cadena[i].json.assets && cadena[i].json.assets[clave];
+      if (a !== undefined && a !== null) return a;
+    }
+    return null;
+  }
+  function num(v, d) { v = Number(v); return Number.isFinite(v) ? v : d; }
+  function offs(v) { return Array.isArray(v) ? [num(v[0], 0), num(v[1], 0)] : [0, 0]; }
+
+  async function cargarEstiloNotas(mod, id) {
+    var cadena = await cadenaNoteStyle(mod, id);
+    var E = { id: id, cadena: cadena.map(function (c) { return c.id; }), mod: mod ? mod.id : null };
+
+    var aN = assetEstilo(cadena, "note") || {};
+    E.note = { atlas: await cargarAtlasEstilo(mod, aN.assetPath || "shared:notes", aN.renderType), scale: num(aN.scale, 0.7),
+      pixel: !!aN.isPixel, offsets: offs(aN.offsets), animated: !!aN.animated, pref: {}, fps: {} };
+    if (E.note.pixel) atlasCuadriculaPixel(E.note.atlas);
+    ["left", "down", "up", "right"].forEach(function (d) {
+      var dd = aN.data && aN.data[d];
+      E.note.pref[d] = dd && dd.prefix ? dd.prefix : "note" + d.charAt(0).toUpperCase() + d.slice(1);
+      E.note.fps[d] = dd && num(dd.frameRate, 24) || 24;
+    });
+
+    var aS = assetEstilo(cadena, "noteStrumline") || {};
+    E.strum = { atlas: await cargarAtlasEstilo(mod, aS.assetPath || "shared:noteStrumline", aS.renderType), scale: num(aS.scale, 0.7),
+      pixel: !!aS.isPixel, offsets: offs(aS.offsets), anim: {} };
+    if (E.strum.pixel) atlasCuadriculaPixel(E.strum.atlas);
+    ["left", "down", "up", "right"].forEach(function (d) {
+      var D = d.charAt(0).toUpperCase() + d.slice(1);
+      [["Static", "static"], ["Press", "press"], ["Confirm", "confirm"], ["ConfirmHold", "confirm"]].forEach(function (par) {
+        var dd = aS.data && aS.data[d + par[0]];
+        E.strum.anim[d + par[0]] = { prefix: dd && dd.prefix ? dd.prefix : par[1] + D, fps: (dd && num(dd.frameRate, 24)) || 24,
+          loop: !!(dd && dd.looped) };
+      });
+    });
+
+    var aH = assetEstilo(cadena, "holdNote") || {};
+    var hb = await buscarBlob(mod, aH.assetPath || "NOTE_hold_assets", "imagen");
+    E.hold = { img: hb ? await imagenDeBlob(hb) : null, scale: num(aH.scale, 0.7), pixel: !!aH.isPixel, offsets: offs(aH.offsets) };
+
+    E.ratings = {};
+    await Promise.all(["sick", "good", "bad", "shit"].map(async function (r) {
+      var R = r.charAt(0).toUpperCase() + r.slice(1);
+      var a = assetEstilo(cadena, "judgement" + R) || {};
+      var b = await buscarBlob(mod, a.assetPath || ("default:ui/popup/funkin/" + r), "imagen");
+      E.ratings[r] = { img: b ? await imagenDeBlob(b) : null, scale: num(a.scale, 0.65), pixel: !!a.isPixel, offsets: offs(a.offsets) };
+    }));
+
+    E.countdown = {};
+    await Promise.all([["three", "Three"], ["two", "Two"], ["one", "One"], ["go", "Go"]].map(async function (par) {
+      var a = assetEstilo(cadena, "countdown" + par[1]) || {};
+      var c = { img: null, scale: num(a.scale, 1), pixel: !!a.isPixel, offsets: offs(a.offsets), sound: null };
+      if (a.assetPath) {
+        var b = await buscarBlob(mod, a.assetPath, "imagen");
+        if (b) c.img = await imagenDeBlob(b);
+      }
+      var ap = a.data && a.data.audioPath;
+      if (ap) {
+        var sb = await buscarBlob(mod, ap, "sonido");
+        if (sb) { try { c.sound = await audioBlob(sb); } catch (e) {} }
+      }
+      E.countdown[par[0]] = c;
+    }));
+    return E;
   }
 
   var assetsP = null;
@@ -405,6 +733,8 @@
     "touchstart", "touchmove", "touchend", "touchcancel"];
   function bloquearMouse(e) {
     if (!S && !abriendo) return;
+    // En móvil el toque sí se usa (pausa, menú de pausa y flechas).
+    if (S && S.movil && (e.pointerType === "touch" || e.pointerType === "pen" || e.type.indexOf("touch") === 0)) return;
     if (e.cancelable) e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
@@ -429,28 +759,31 @@
     var root = document.createElement("div");
     root.id = "ptm-root";
     root.innerHTML =
-      '<video id="ptm-fondo" loop muted playsinline preload="auto"></video>' +
+      '<img id="ptm-fondo" alt="" draggable="false">' +
       '<canvas id="ptm-canvas"></canvas>' +
       '<div id="ptm-pausa" hidden data-no-i18n><div class="ptm-menu">' +
       '<button type="button" data-a="reanudar"><canvas></canvas></button>' +
+      '<button type="button" data-a="reiniciar"><canvas></canvas></button>' +
       '<button type="button" data-a="scroll"><canvas></canvas></button>' +
       '<button type="button" data-a="salir"><canvas></canvas></button>' +
       '</div></div>';
     document.body.appendChild(root);
     var v = root.querySelector("#ptm-fondo");
-    v.muted = true;
     v.src = FONDO;
     v.addEventListener("error", function () { v.style.display = "none"; });
-    var p = v.play(); if (p && p.catch) p.catch(function () {});
     root.querySelectorAll("#ptm-pausa button").forEach(function (b) { b._canvas = b.querySelector("canvas"); b.tabIndex = -1; });
     return root;
   }
 
   function textoScroll() {
     var bs = S.pausaBotones;
-    pintarEtiqueta(bs[0], tr("Reanudar"));
-    pintarEtiqueta(bs[1], S.down ? "Downscroll" : "Upscroll");
-    pintarEtiqueta(bs[2], tr("Salir"));
+    for (var i = 0; i < bs.length; i++) {
+      var a = bs[i].dataset.a;
+      if (a === "reanudar") pintarEtiqueta(bs[i], tr("Reanudar"));
+      else if (a === "reiniciar") pintarEtiqueta(bs[i], tr("Reiniciar"));
+      else if (a === "scroll") pintarEtiqueta(bs[i], S.down ? "Downscroll" : "Upscroll");
+      else if (a === "salir") pintarEtiqueta(bs[i], tr("Salir"));
+    }
   }
 
   function medir() {
@@ -463,11 +796,16 @@
     S.dpr = dpr; S.w = w; S.h = h;
     var ns = 0.7 * S.esc;           // escala de notas/strums
     S.ns = ns;
+    var E = S.estilo;
+    S.escNota = E ? E.note.scale * S.esc : ns;
+    S.escStrum = E ? E.strum.scale * S.esc : ns;
+    S.escHold = E ? E.hold.scale * S.esc : ns;
     S.paso = 112 * S.esc;           // separación entre strums
     var anchoGrupo = S.paso * 4;
     S.xOp = (w * 0.25) - anchoGrupo / 2 + S.paso / 2;
     S.xPl = (w * 0.75) - anchoGrupo / 2 + S.paso / 2;
     S.margen = 50 * S.esc;
+    if (S.movil) { calcularHitboxes(); calcularBotonPausa(); }
     if (S.pausado && S.pausaBotones) { moverMenu(false); S.pausaDibujada = false; }
   }
 
@@ -478,6 +816,8 @@
   function strumX(lane) {
     return (lane < 4 ? S.xPl : S.xOp) + (lane % 4) * S.paso;
   }
+  function offStrumX() { var E = S.estilo; return E && E.strum.atlas ? E.strum.offsets[0] * S.esc : 0; }
+  function offStrumY() { var E = S.estilo; return E && E.strum.atlas ? E.strum.offsets[1] * S.esc : 0; }
 
   // ---------- dibujo ----------
   function dibujarFrame(ctx, atlas, nombre, cx, cy, escala, alpha) {
@@ -491,50 +831,182 @@
     if (alpha !== undefined && alpha !== 1) ctx.globalAlpha = 1;
     return true;
   }
+
+  // Dibuja un frame sparrow / imagen / Animate atlas centrado en (cx, cy), como el hitbox centrado de Flixel.
+  function dibujarAtlas(ctx, atlas, nombre, idx, cx, cy, escala, alpha) {
+    if (!atlas) return false;
+    var suave = !atlas.pixel;
+    if (ctx.imageSmoothingEnabled !== suave) ctx.imageSmoothingEnabled = suave;
+    if (atlas.tipo === "animate") {
+      animAtlas(atlas, nombre);
+      var a = atlas.anims[nombre];
+      if (!a) return false;
+      var k = Math.max(0, Math.min(a.frames.length - 1, idx || 0));
+      var fr = a.frames[k];
+      var clave = nombre + ":" + k;
+      var b = atlas.bounds[clave];
+      if (b === undefined) b = atlas.bounds[clave] = atlasBounds(atlas.modelo, a.timeline, fr) || null;
+      if (!b) return false;
+      var e = escala * S.dpr;
+      var tx = cx * S.dpr - (b.minX + b.maxX) / 2 * e;
+      var ty = cy * S.dpr - (b.minY + b.maxY) / 2 * e;
+      if (alpha !== undefined && alpha !== 1) ctx.globalAlpha = alpha;
+      atlasDibujar(ctx, atlas.modelo, a.timeline, fr, [e, 0, 0, e, tx, ty]);
+      ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+      if (alpha !== undefined && alpha !== 1) ctx.globalAlpha = 1;
+      return true;
+    }
+    if (atlas.tipo === "imagen") {
+      var im = atlas.img, w = im.naturalWidth * escala, h = im.naturalHeight * escala;
+      if (alpha !== undefined && alpha !== 1) ctx.globalAlpha = alpha;
+      ctx.drawImage(im, cx - w / 2, cy - h / 2, w, h);
+      if (alpha !== undefined && alpha !== 1) ctx.globalAlpha = 1;
+      return true;
+    }
+    var lista = atlas.pref[nombre];
+    if (!lista) lista = atlas.pref[nombre] = framesPrefijo(atlas.frames, nombre);
+    if (!lista.length) return false;
+    var q = Math.max(0, Math.min(lista.length - 1, idx || 0));
+    return dibujarFrame(ctx, atlas, lista[q], cx, cy, escala, alpha);
+  }
+  function prepararAtlas(atlas, pixel) {
+    if (!atlas) return null;
+    atlas.pixel = !!pixel;
+    if (atlas.tipo !== "animate") atlas.pref = {};
+    else { atlas.anims = {}; atlas.bounds = {}; }
+    return atlas;
+  }
+  function animAtlas(atlas, nombre) {
+    if (!atlas || atlas.tipo !== "animate") return;
+    if (atlas.anims[nombre] !== undefined) return;
+    atlas.anims[nombre] = atlasBuscarAnimacion(atlas.modelo, { prefijo: nombre, animType: "framelabel" }) || null;
+  }
+  function largoAnim(atlas, nombre) {
+    if (!atlas) return 0;
+    if (atlas.tipo === "animate") { animAtlas(atlas, nombre); var a = atlas.anims[nombre]; return a ? a.frames.length : 0; }
+    if (atlas.tipo === "imagen") return 1;
+    if (!atlas.pref[nombre]) atlas.pref[nombre] = framesPrefijo(atlas.frames, nombre);
+    return atlas.pref[nombre].length;
+  }
+
+  var DIR_MIN = ["left", "down", "up", "right"];
   function dibujarStrum(ctx, lane, ahora) {
-    var st = S.strums[lane], cx = strumX(lane), cy = strumY() + 55 * S.esc;
-    var atlas = S.assets.strum, dir = DIRS[lane % 4];
+    var st = S.strums[lane], E = S.estilo;
+    var cx = strumX(lane), cy = strumY() + 55 * S.esc;
     var sosteniendo = lane < 4 && st.press && st.holds.length > 0;
-    var estado = sosteniendo || st.confirm > ahora ? "confirm" : (st.press ? "press" : "static");
-    var frames = atlas.anim[estado + dir];
-    var inicio = (estado === "press" ? st.pressT : st.animT) || 0;
-    var idx = estado === "static" ? 0 : Math.max(0, Math.floor((ahora - inicio) / (1000 / 24)));
-    if (idx >= frames.length) idx = frames.length - 1;
-    dibujarFrame(ctx, atlas, frames[idx], cx, cy, S.ns);
+    var estado = sosteniendo ? "ConfirmHold" : (st.confirm > ahora ? "Confirm" : (st.press ? "Press" : "Static"));
+    if (!E || !E.strum.atlas) {
+      var atlas0 = S.assets.strum, dir0 = DIRS[lane % 4];
+      var est0 = estado === "ConfirmHold" ? "confirm" : estado.toLowerCase();
+      var frames = atlas0.anim[est0 + dir0];
+      var inicio0 = (est0 === "press" ? st.pressT : st.animT) || 0;
+      var idx0 = est0 === "static" ? 0 : Math.max(0, Math.floor((ahora - inicio0) / (1000 / 24)));
+      if (idx0 >= frames.length) idx0 = frames.length - 1;
+      if (!ctx.imageSmoothingEnabled) ctx.imageSmoothingEnabled = true;
+      dibujarFrame(ctx, atlas0, frames[idx0], cx, cy, S.ns);
+      return;
+    }
+    var atlas = E.strum.atlas, d = DIR_MIN[lane % 4];
+    var an = E.strum.anim[d + estado];
+    if (estado === "ConfirmHold" && !largoAnim(atlas, an.prefix)) an = E.strum.anim[d + "Confirm"];
+    var inicio = (estado === "Press" ? st.pressT : st.animT) || 0;
+    var idx = estado === "Static" ? 0 : Math.max(0, Math.floor((ahora - inicio) / (1000 / an.fps)));
+    // El offset del notestyle se suma a la posición del strum (applyStrumlineOffsets).
+    dibujarAtlas(ctx, atlas, an.prefix, idx, cx + E.strum.offsets[0] * S.esc, cy + E.strum.offsets[1] * S.esc, S.escStrum);
   }
 
   var NOTAS_ANIM = ["noteLeft", "noteDown", "noteUp", "noteRight"];
-  function dibujarNota(ctx, dir, cx, cy, alpha) {
-    var atlas = S.assets.notes;
-    dibujarFrame(ctx, atlas, atlas.anim[NOTAS_ANIM[dir]][0], cx, cy, S.ns, alpha);
+  function dibujarNota(ctx, dir, cx, cy, alpha, ahora) {
+    var E = S.estilo;
+    if (!E || !E.note.atlas) {
+      var atlas = S.assets.notes;
+      if (!ctx.imageSmoothingEnabled) ctx.imageSmoothingEnabled = true;
+      dibujarFrame(ctx, atlas, atlas.anim[NOTAS_ANIM[dir]][0], cx, cy, S.ns, alpha);
+      return;
+    }
+    var dn = DIR_MIN[dir], pref = E.note.pref[dn], idx = 0;
+    if (E.note.animated && ahora !== undefined) {
+      var largo = largoAnim(E.note.atlas, pref);
+      if (largo > 1) idx = Math.floor(ahora / (1000 / E.note.fps[dn])) % largo;
+    }
+    // Offset de la nota: Flixel lo resta al dibujar.
+    dibujarAtlas(ctx, E.note.atlas, pref, idx, cx - E.note.offsets[0] * S.esc, cy - E.note.offsets[1] * S.esc, S.escNota, alpha);
+  }
+  // Tira vertical de la pieza del sustain, repitiendo la textura (drawImage no repite si el origen se sale de la imagen).
+  function tiraSustain(ctx, im, sx, sw, x, y, ancho, alto, esc, desde) {
+    var H = im.naturalHeight || im.height;
+    var pos = 0, src = desde % H;
+    while (pos < alto - 0.01) {
+      var dispSrc = Math.min(H - src, (alto - pos) / esc);
+      if (dispSrc <= 0.001) { src = 0; continue; }
+      var dh = Math.min(alto - pos, dispSrc * esc);
+      ctx.drawImage(im, sx, src, sw, dispSrc, x, y + pos, ancho, dh);
+      pos += dh;
+      src = 0;
+    }
   }
 
-  // Sustain: NOTE_hold_assets = 8 segmentos (pieza, final) por color: morado, azul, verde, rojo.
+  // Sustain como SustainTrail.hx de FNF: nace del centro de la nota (o del strum si se sostiene),
+  // la pieza llega hasta endOffset de la cola y el remate (end cap) se dibuja hasta bottomClip.
+  // yCabeza / yCola: centros; dirCrec: +1 si la cola queda debajo (upscroll), -1 si queda arriba (downscroll).
   function dibujarSustain(ctx, n, cx, yCabeza, yCola, alpha) {
-    var im = S.assets.hold;
-    var arriba = Math.min(yCabeza, yCola), abajo = Math.max(yCabeza, yCola);
-    if (abajo - arriba < 0.5 || abajo < 0 || arriba > S.h) return;
-    ctx.globalAlpha = alpha;
-    var seg = im.width / 8, ancho = seg * S.ns;
-    var sy = im.height * 0.5;
-    var altoFin = Math.min(sy * S.ns, abajo - arriba);
-    var pieza = n.dir * 2, fin = pieza + 1;
+    var E = S.estilo;
+    var propio = !!(E && E.hold.img);
+    var im = propio ? E.hold.img : S.assets.hold;
+    if (!im) return;
+    var esc = propio ? S.escHold : S.ns;
+    var pixel = propio && E.hold.pixel;
+    if (ctx.imageSmoothingEnabled === pixel) ctx.imageSmoothingEnabled = !pixel;
+    var H = im.naturalHeight || im.height, W = im.naturalWidth || im.width;
+    var endOffset = pixel ? 1 : 0.5, bottomClip = pixel ? 1 : 0.9;
+    var largo = Math.abs(yCola - yCabeza);
+    if (largo < 0.5) return;
+    var dirCrec = yCola >= yCabeza ? 1 : -1;
+    if (propio) { cx -= E.hold.offsets[0] * S.esc; yCabeza -= E.hold.offsets[1] * S.esc; }
+    var seg = W / 8, ancho = seg * esc;
     var x = cx - ancho / 2;
-    var pArriba = S.down ? arriba + altoFin : arriba;
-    var pAbajo = S.down ? abajo : abajo - altoFin;
-    var a = Math.max(0, pArriba), b = Math.min(S.h, pAbajo);
-    if (b > a) ctx.drawImage(im, pieza * seg, 0, seg, im.height, x, a, ancho, b - a);
-    if (S.down) {
-      ctx.save();
-      ctx.translate(x, arriba + altoFin);
-      ctx.scale(1, -1);
-      ctx.drawImage(im, fin * seg, 0, seg, sy, 0, 0, ancho, altoFin);
-      ctx.restore();
+    var pieza = n.dir * 2, fin = pieza + 1;
+    var altoPieza = endOffset * H * esc;
+    var cuerpo = largo - altoPieza;
+    var altoFin = bottomClip * H * esc;
+    ctx.globalAlpha = alpha;
+    if (cuerpo > 0.01) {
+      var y0 = dirCrec > 0 ? yCabeza : yCabeza - cuerpo;
+      var a = Math.max(0, y0), b = Math.min(S.h, y0 + cuerpo);
+      if (b > a) tiraSustain(ctx, im, pieza * seg, seg, x, a, ancho, b - a, esc, (a - y0) / esc);
+      var yFin = dirCrec > 0 ? y0 + cuerpo : y0;
+      // Remate: en downscroll se voltea (flipY) y sale desde el final de la pieza hacia arriba.
+      var tope = dirCrec > 0 ? yFin : yFin - altoFin;
+      if (tope < S.h && tope + altoFin > 0) {
+        if (dirCrec > 0) {
+          ctx.drawImage(im, fin * seg, 0, seg, bottomClip * H, x, yFin, ancho, altoFin);
+        } else {
+          ctx.save();
+          ctx.translate(x, yFin);
+          ctx.scale(1, -1);
+          ctx.drawImage(im, fin * seg, 0, seg, bottomClip * H, 0, 0, ancho, altoFin);
+          ctx.restore();
+        }
+      }
     } else {
-      ctx.drawImage(im, fin * seg, 0, seg, sy, x, abajo - altoFin, ancho, altoFin);
+      // Sostenido casi terminado: solo queda parte del remate.
+      var frac = Math.max(0, largo / altoPieza);
+      var srcH = bottomClip * H * frac;
+      if (srcH > 0.01) {
+        if (dirCrec > 0) {
+          ctx.drawImage(im, fin * seg, 0, seg, srcH, x, yCabeza, ancho, largo);
+        } else {
+          ctx.save();
+          ctx.translate(x, yCabeza);
+          ctx.scale(1, -1);
+          ctx.drawImage(im, fin * seg, 0, seg, srcH, 0, 0, ancho, largo);
+          ctx.restore();
+        }
+      }
     }
     ctx.globalAlpha = 1;
   }
+
 
   function lowerBound(arr, t) {
     var lo = 0, hi = arr.length;
@@ -546,7 +1018,7 @@
     var ctx = S.ctx, t = tiempoMs();
     ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
     ctx.clearRect(0, 0, S.w, S.h);
-    var sy = strumY() + 55 * S.esc;
+    var sy = strumY() + 55 * S.esc + offStrumY();
     var v = PX_PER_MS * S.speed * S.esc;
     var signo = S.down ? 1 : -1; // downscroll: notas vienen de arriba (y menor) y bajan
 
@@ -564,7 +1036,7 @@
     for (var pasada = 0; pasada < 2; pasada++) {
       for (var i = i0; i < i1; i++) {
         var n = notas[i];
-        var cx = strumX(n.lane);
+        var cx = strumX(n.lane) + offStrumX();
         var y = sy - (n.t - t) * v * signo;
         if (pasada === 0) {
           if (n.fin > n.t && !n.drop && !(n.hit && (!n.holding || n.fin <= t))) {
@@ -575,12 +1047,14 @@
           }
         } else {
           if (n.hit) continue;
-          if (n.miss) { dibujarNota(ctx, n.dir, cx, y, 0.3); S.visibles++; continue; }
-          dibujarNota(ctx, n.dir, cx, y, 1); S.visibles++;
+          if (n.miss) { dibujarNota(ctx, n.dir, cx, y, 0.3, ahora); S.visibles++; continue; }
+          dibujarNota(ctx, n.dir, cx, y, 1, ahora); S.visibles++;
         }
       }
     }
     dibujarCalificaciones(ctx, ahora);
+    dibujarCountdown(ctx, t);
+    if (S.movil && !S.pausado) dibujarBotonPausa(ctx, ahora);
   }
 
   // ---------- calificaciones: PopUpStuff.hx de FNF ----------
@@ -595,7 +1069,8 @@
       else break;
     }
     S.ratings.push({
-      img: S.assets.ratings[r], rating: r, inicio: ahora,
+      img: (S.estilo && S.estilo.ratings[r] && S.estilo.ratings[r].img) || S.assets.ratings[r],
+      est: S.estilo && S.estilo.ratings[r] && S.estilo.ratings[r].img ? S.estilo.ratings[r] : null, rating: r, inicio: ahora,
       vx: -Math.floor(Math.random() * 11),
       vy: -(140 + Math.floor(Math.random() * 36)),
       espera: 60000 / bpm, alpha: 1
@@ -611,10 +1086,13 @@
     for (var j = 0; j < rs.length; j++) {
       var r = rs[j], ms = Math.max(0, ahora - r.inicio), t = ms / 1000;
       var alpha = ms <= r.espera ? 1 : Math.max(0, 1 - (ms - r.espera) / 200);
-      var escala = 0.65 * S.esc;
+      var escala = (r.est ? r.est.scale : 0.65) * S.esc;
+      var suave = !(r.est && r.est.pixel);
+      if (ctx.imageSmoothingEnabled !== suave) ctx.imageSmoothingEnabled = suave;
       var w = r.img.naturalWidth * escala, h = r.img.naturalHeight * escala;
       var cx = (S.w - 1280 * S.esc) / 2 + (1280 * 0.474 + r.vx * t) * S.esc;
       var cy = (S.h - 720 * S.esc) / 2 + (720 * 0.45 - 60 + r.vy * t + 275 * t * t) * S.esc;
+      if (r.est) { cx -= r.est.offsets[0] * escala; cy -= r.est.offsets[1] * escala; }
       ctx.globalAlpha = alpha;
       ctx.drawImage(r.img, cx - w / 2, cy - h / 2, w, h);
     }
@@ -750,12 +1228,63 @@
         else if (typeof startWaPlayback === "function") startWaPlayback(0);
       }
       actualizar(ahora);
+      actualizarCountdown(tiempoMs());
       dibujar(ahora);
     } else {
       if (!S.pausaDibujada) { dibujar(S.pausaT0); S.pausaDibujada = true; }
       animarPausa(ahora);
     }
     S.raf = requestAnimationFrame(bucle);
+  }
+
+  // ---------- cuenta regresiva de FNF (Countdown.hx): empieza en -5 beats; THREE/TWO/ONE/GO en -4/-3/-2/-1 ----------
+  var CD_PASOS = [["three", -4], ["two", -3], ["one", -2], ["go", -1]];
+  function cubeInOut(x) {
+    x *= 2;
+    if (x < 1) return 0.5 * x * x * x;
+    x -= 2;
+    return 0.5 * (x * x * x + 2);
+  }
+  function actualizarCountdown(t) {
+    var C = S.countdown;
+    if (!C || !S.estilo) return;
+    var beat = C.beat;
+    for (var i = 0; i < CD_PASOS.length; i++) {
+      if (C.hechos[i]) continue;
+      var inicio = CD_PASOS[i][1] * beat;
+      if (t < inicio) break;
+      C.hechos[i] = true;
+      if (t - inicio > beat) continue; // paso ya vencido (no debería pasar al abrir)
+      var paso = S.estilo.countdown[CD_PASOS[i][0]];
+      if (!paso) continue;
+      if (paso.sound) {
+        try { paso.sound.currentTime = 0; paso.sound.volume = 0.6; var p = paso.sound.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+        C.sonidos.push(paso.sound);
+      }
+      if (paso.img) C.sprite = { paso: paso, t0: inicio };
+    }
+    if (C.sprite && t >= C.sprite.t0 + beat) C.sprite = null;
+  }
+  function dibujarCountdown(ctx, t) {
+    var C = S.countdown;
+    if (!C || !C.sprite) return;
+    var paso = C.sprite.paso;
+    var prog = Math.max(0, Math.min(1, (t - C.sprite.t0) / C.beat));
+    var alpha = 1 - (paso.pixel ? Math.floor(prog * 8) / 8 : cubeInOut(prog));
+    if (alpha <= 0) return;
+    var img = paso.img, esc = paso.scale * S.esc;
+    var w = img.naturalWidth * esc, h = img.naturalHeight * esc;
+    var cx = S.w / 2 + paso.offsets[0] * S.esc, cy = S.h / 2 + paso.offsets[1] * S.esc;
+    var suave = !paso.pixel;
+    if (ctx.imageSmoothingEnabled !== suave) ctx.imageSmoothingEnabled = suave;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+    ctx.globalAlpha = 1;
+  }
+  function detenerSonidosCountdown() {
+    if (!S || !S.countdown) return;
+    S.countdown.sonidos.forEach(function (a) { try { a.pause(); } catch (e) {} });
+    S.countdown.sonidos = [];
   }
 
   // ---------- letras del menú de pausa ----------
@@ -810,11 +1339,12 @@
     var bs = S.pausaBotones, esc = S.esc;
     function posicion(i) {
       var delta = i - S.sel;
-      var sep = Math.min(150 * esc, S.h / 4);
+      var sep = Math.min(150 * esc, S.h / (bs.length + 1));
       var x = Math.max(12, (S.w - 1280 * esc) / 2 + (90 + delta * 26) * esc);
       var y = S.h * 0.48 + delta * sep - bs[i]._label.height * bs[i]._escala / 2;
       // Mantener las tres opciones dentro de la pantalla.
-      y = S.h * 0.48 + (i - 1) * sep + (1 - S.sel) * sep * 0.35 - bs[i]._label.height * bs[i]._escala / 2;
+      var centro = (bs.length - 1) / 2;
+      y = S.h * 0.48 + (i - centro) * sep + (centro - S.sel) * sep * 0.35 - bs[i]._label.height * bs[i]._escala / 2;
       return "translate(" + x + "px," + y + "px)";
     }
     bs.forEach(function (b, i) {
@@ -861,9 +1391,14 @@
     if (!S || S.pausado) return;
     var tPausa = tiempoMs();
     S.pausado = true;
+    if (S.countdown) {
+      S.countdown.tPausa = tPausa;
+      S.countdown.sonidos.forEach(function (a) { try { a.pause(); } catch (e) {} });
+    }
     if (S.sinAudio || S.entrada) { S.relojBase = tPausa; }
     else if (typeof pauseWaPlayback === "function") pauseWaPlayback();
     for (var l = 0; l < 4; l++) { S.strums[l].press = false; }
+    if (S.movil) limpiarToques();
     S.pausaT0 = performance.now();
     S.pausaDibujada = false;
     S.sel = 0;
@@ -876,7 +1411,6 @@
       if (isFinite(m.duration) && m.duration > 0) m.currentTime = Math.random() * m.duration / 2;
       var pm = m.play(); if (pm && pm.catch) pm.catch(function () {});
     } catch (e) {}
-    var v = S.root.querySelector("#ptm-fondo"); try { v.pause(); } catch (e) {}
   }
   function reanudar() {
     if (!S || !S.pausado) return;
@@ -887,6 +1421,9 @@
       if (st.pressT) st.pressT += pausaMs;
     });
     S.ratings.forEach(function (r) { r.inicio += pausaMs; });
+    if (S.countdown) {
+      S.countdown.sonidos.forEach(function (a) { if (a.ended) return; try { var pp = a.play(); if (pp && pp.catch) pp.catch(function () {}); } catch (e) {} });
+    }
     for (var hl = 0; hl < 4; hl++) {
       var hs = S.strums[hl];
       hs.press = false;
@@ -899,9 +1436,9 @@
     S.root.querySelector("#ptm-pausa").hidden = true;
     if (S.sinAudio || S.entrada) S.relojT0 = performance.now();
     else if (typeof startWaPlayback === "function") startWaPlayback(tiempoMs() / 1000);
-    var v = S.root.querySelector("#ptm-fondo"); var p = v.play(); if (p && p.catch) p.catch(function () {});
   }
   function alternarScroll() {
+    if (S.movil) return;
     S.down = !S.down;
     try { localStorage.setItem(LS_DOWN, S.down ? "1" : "0"); } catch (e) {}
     textoScroll();
@@ -911,6 +1448,7 @@
   function activarOpcion(a) {
     if (!S || !S.pausado) return;
     if (a === "reanudar") reanudar();
+    else if (a === "reiniciar") reiniciar();
     else if (a === "scroll") alternarScroll();
     else if (a === "salir") salir();
   }
@@ -960,6 +1498,7 @@
     e.preventDefault();
     // otra tecla del mismo carril sigue pulsada
     for (var k in S.teclas) if (S.teclas[k] === lane) return;
+    if (S.movil && toqueEnCarril(lane)) return;
     S.strums[lane].press = false;
     if (!S.pausado) soltar(lane, performance.now());
   }
@@ -967,7 +1506,270 @@
     if (!S) return;
     if (!S.pausado) pausar();
     S.teclas = {};
+    if (S.movil) limpiarToques();
     for (var l = 0; l < 4; l++) S.strums[l].press = false;
+  }
+
+  // ---------- reiniciar ----------
+  function reiniciar() {
+    if (!S) return;
+    detenerMusicaPausa();
+    detenerSonidosCountdown();
+    if (typeof pauseWaPlayback === "function") pauseWaPlayback();
+    if (typeof seekWaPlayback === "function") { try { seekWaPlayback(0); } catch (e) {} }
+    S.notas.forEach(function (n) {
+      n.hit = false; n.miss = false; n.done = false; n.holding = false; n.drop = false;
+      n.reanudarHasta = 0; n.liberacionAnticipada = false;
+    });
+    for (var l = 0; l < 8; l++) S.strums[l] = { press: false, confirm: 0, animT: 0, estado: "static", holds: [] };
+    S.ratings = [];
+    S.teclas = {};
+    if (S.movil) limpiarToques();
+    S.pausado = false;
+    S.root.querySelector("#ptm-pausa").hidden = true;
+    S.pausaDibujada = false;
+    S.sel = 0;
+    // Igual que al abrir: cuenta regresiva desde -5 beats.
+    var recorrido = (S.h + 120 * S.esc) / (PX_PER_MS * S.speed * S.esc);
+    var beatCd = 60000 / (S.bpm > 0 ? S.bpm : 100);
+    S.countdown = { beat: beatCd, hechos: [false, false, false, false], sprite: null, sonidos: [] };
+    var inicioCd = S.estilo ? -5 * beatCd : 0;
+    S.relojBase = Math.min(inicioCd, S.notas.length ? Math.min(0, S.notas[0].t - recorrido) : 0);
+    S.relojT0 = performance.now();
+    S.entrada = S.relojBase < 0;
+    if (!S.entrada && !S.sinAudio && typeof startWaPlayback === "function") startWaPlayback(0);
+  }
+
+  // ---------- móvil: botón de pausa, menú táctil y hitboxes de las flechas (FNF V-Slice) ----------
+  function cargarImgLocal(url) {
+    return fetch(url).then(function (r) { if (!r.ok) throw new Error(url); return r.blob(); }).then(blobImg);
+  }
+  async function cargarBotonPausa() {
+    var r = await Promise.all([cargarImgLocal(PAUSA_PNG), fetch(PAUSA_XML).then(function (x) { if (!x.ok) throw new Error(PAUSA_XML); return x.text(); })]);
+    var frames = parseAtlas(r[1]);
+    var lista = Object.keys(frames).filter(function (k) { return /^pause\d{4}$/.test(k); }).sort().map(function (k) { return frames[k]; });
+    if (!lista.length) return null;
+    return { img: r[0], frames: lista };
+  }
+  // Animaciones de PlayState: idle = frame 0, hold = frame 5.
+  function calcularBotonPausa() {
+    if (!S.botonPausa) { S.bp = null; return; }
+    var f0 = S.botonPausa.frames[0];
+    var fw = f0.fw || f0.w, fh = f0.fh || f0.h;
+    var e = 0.8 * S.esc;
+    var w = fw * e, h = fh * e;
+    S.bp = { e: e, fw: fw, fh: fh, w: w, h: h, x: S.w - w - 35 * S.esc, y: 35 * S.esc };
+  }
+  function dibujarBotonPausa(ctx, ahora) {
+    var B = S.botonPausa, bp = S.bp;
+    if (!B || !bp) return;
+    var idx = S.bpPress ? 5 : 0;
+    if (idx >= B.frames.length) idx = 0;
+    var f = B.frames[idx];
+    if (!ctx.imageSmoothingEnabled) ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(B.img, f.x, f.y, f.w, f.h, bp.x - f.fx * bp.e, bp.y - f.fy * bp.e, f.w * bp.e, f.h * bp.e);
+  }
+  function enBotonPausa(x, y) {
+    var bp = S.bp;
+    if (!bp || !S.botonPausa) return false;
+    var m = 12 * S.esc;
+    return x >= bp.x - m && x <= bp.x + bp.w + m && y >= bp.y - m && y <= bp.y + bp.h + m;
+  }
+
+  // Hitbox del esquema "Arrows" de FNF (FunkinHint.follow): sigue a cada strum del jugador.
+  function tamStrum(lane) {
+    var E = S.estilo;
+    var atlas = E && E.strum.atlas ? E.strum.atlas : S.assets.strum;
+    var esc = E && E.strum.atlas ? S.escStrum : S.ns;
+    var fw = 0, fh = 0;
+    if (atlas) {
+      if (atlas.tipo === "animate") {
+        var d = DIR_MIN[lane % 4];
+        var an = E && E.strum.anim ? E.strum.anim[d + "Static"] : null;
+        if (an) {
+          animAtlas(atlas, an.prefix);
+          var a = atlas.anims[an.prefix];
+          if (a && a.frames.length) {
+            var clave = an.prefix + ":0";
+            var b = atlas.bounds[clave];
+            if (b === undefined) b = atlas.bounds[clave] = atlasBounds(atlas.modelo, a.timeline, a.frames[0]) || null;
+            if (b) { fw = b.maxX - b.minX; fh = b.maxY - b.minY; }
+          }
+        }
+      } else if (atlas.tipo === "imagen" && atlas.img) {
+        fw = atlas.img.naturalWidth; fh = atlas.img.naturalHeight;
+      } else if (atlas.frames) {
+        var nombres = [];
+        if (E && E.strum.anim && E.strum.anim[DIR_MIN[lane % 4] + "Static"]) nombres = framesPrefijo(atlas.frames, E.strum.anim[DIR_MIN[lane % 4] + "Static"].prefix);
+        else if (atlas.anim && atlas.anim["static" + DIRS[lane % 4]]) nombres = atlas.anim["static" + DIRS[lane % 4]];
+        var f = nombres.length ? atlas.frames[nombres[0]] : null;
+        if (f) { fw = f.fw || f.w; fh = f.fh || f.h; }
+      }
+    }
+    if (!(fw > 0)) fw = 157;
+    if (!(fh > 0)) fh = 154;
+    return { w: fw * esc, h: fh * esc };
+  }
+  function calcularHitboxes() {
+    var E = S.estilo;
+    var pixel = !!(E && (E.strum.pixel || E.note.pixel));
+    var wm = 1.35, hm = 8;
+    var xo = (pixel ? 43.265 : 0) * S.esc, yo = (pixel ? 57.65 : 0) * S.esc;
+    var cajas = [];
+    for (var l = 0; l < 4; l++) {
+      var t = tamStrum(l);
+      var cx = strumX(l) + offStrumX(), cy = strumY() + 55 * S.esc + offStrumY();
+      var izq = cx - t.w / 2, arriba = cy - t.h / 2;
+      var w = t.w * wm + (pixel ? 93.05 * S.esc : 0);
+      var h = t.h * hm + (pixel ? 118 * S.esc : 0);
+      var x = izq - t.w * ((wm - 1) / 2) - xo;
+      var y = arriba - 220 * S.esc - yo;
+      cajas.push({ x: x, y: y, w: w, h: h, cx: x + w / 2 });
+    }
+    S.hitboxes = cajas;
+  }
+  function carrilTocado(x, y) {
+    var c = S.hitboxes;
+    if (!c) return -1;
+    var mejor = -1, dist = Infinity;
+    for (var l = 0; l < 4; l++) {
+      var b = c[l];
+      if (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h) continue;
+      var d = Math.abs(x - b.cx);
+      if (d < dist) { dist = d; mejor = l; }
+    }
+    return mejor;
+  }
+  function toqueEnCarril(lane) { return S.dedos[lane] > 0; }
+  function limpiarToques() {
+    S.toques = {};
+    S.dedos = [0, 0, 0, 0];
+    S.gesto = null;
+    S.bpPress = 0;
+  }
+  function presionarCarrilTactil(lane) {
+    S.dedos[lane]++;
+    if (S.dedos[lane] > 1) return;
+    var ahora = performance.now();
+    S.strums[lane].press = true;
+    S.strums[lane].pressT = ahora;
+    golpear(lane, ahora);
+  }
+  function soltarCarrilTactil(lane) {
+    if (S.dedos[lane] > 0) S.dedos[lane]--;
+    if (S.dedos[lane] > 0) return;
+    for (var k in S.teclas) if (S.teclas[k] === lane) return;
+    S.strums[lane].press = false;
+    soltar(lane, performance.now());
+  }
+  function moverDedo(tq, x, y) {
+    var lane = carrilTocado(x, y);
+    if (lane === tq.lane) return;
+    if (tq.lane >= 0) soltarCarrilTactil(tq.lane);
+    tq.lane = lane;
+    // Deslizar el dedo hacia otra flecha la presiona (como FNF).
+    if (lane >= 0) presionarCarrilTactil(lane);
+  }
+
+  function botonEnPunto(x, y) {
+    var bs = S.pausaBotones;
+    for (var i = 0; i < bs.length; i++) {
+      var r = bs[i].getBoundingClientRect();
+      var m = 10 * S.esc;
+      if (x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m) return i;
+    }
+    return -1;
+  }
+  function moverSelTactil(paso) {
+    var n = S.pausaBotones.length;
+    var nuevo = Math.max(0, Math.min(n - 1, S.sel + paso)); // en móvil no da la vuelta (como FNF)
+    if (nuevo === S.sel) return;
+    S.sel = nuevo;
+    moverMenu(false);
+    var a = S.assets.scrollSound;
+    try { a.currentTime = 0; var p = a.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  }
+
+  function onPointerDown(e) {
+    if (!S || !S.movil) return;
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+    var x = e.clientX, y = e.clientY;
+    if (S.pausado) {
+      if (!S.gesto) S.gesto = { id: e.pointerId, x0: x, y0: y, pasos: 0, movido: false };
+      return;
+    }
+    if (enBotonPausa(x, y)) {
+      S.toques[e.pointerId] = { lane: -1, pausa: true };
+      S.bpPress = e.pointerId;
+      return;
+    }
+    var lane = carrilTocado(x, y);
+    S.toques[e.pointerId] = { lane: lane, pausa: false };
+    if (lane >= 0) presionarCarrilTactil(lane);
+  }
+  function onPointerMove(e) {
+    if (!S || !S.movil) return;
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+    if (S.pausado) {
+      var g = S.gesto;
+      if (!g || g.id !== e.pointerId) return;
+      var dy = e.clientY - g.y0;
+      if (Math.abs(dy) > 12 || Math.abs(e.clientX - g.x0) > 12) g.movido = true;
+      // Arrastrar hacia abajo baja la selección; hacia arriba la sube.
+      var paso = Math.max(24, 60 * S.esc);
+      var pasos = dy > 0 ? Math.floor(dy / paso) : -Math.floor(-dy / paso);
+      if (pasos !== g.pasos) {
+        moverSelTactil(pasos - g.pasos);
+        g.pasos = pasos;
+      }
+      return;
+    }
+    var tq = S.toques[e.pointerId];
+    if (!tq || tq.pausa) return;
+    moverDedo(tq, e.clientX, e.clientY);
+  }
+  function onPointerUp(e) {
+    if (!S || !S.movil) return;
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+    if (S.pausado) {
+      var g = S.gesto;
+      if (!g || g.id !== e.pointerId) return;
+      S.gesto = null;
+      if (e.type === "pointercancel" || g.movido) return;
+      var i = botonEnPunto(e.clientX, e.clientY);
+      if (i < 0) return;
+      // Tocar el texto seleccionado lo ejecuta; tocar otro solo lo selecciona.
+      if (i === S.sel) activarOpcion(S.pausaBotones[i].dataset.a);
+      else {
+        S.sel = i;
+        moverMenu(false);
+        var a = S.assets.scrollSound;
+        try { a.currentTime = 0; var p = a.play(); if (p && p.catch) p.catch(function () {}); } catch (e2) {}
+      }
+      return;
+    }
+    var tq = S.toques[e.pointerId];
+    if (!tq) return;
+    delete S.toques[e.pointerId];
+    if (tq.pausa) {
+      if (S.bpPress === e.pointerId) S.bpPress = 0;
+      if (e.type !== "pointercancel" && enBotonPausa(e.clientX, e.clientY)) pausar();
+      return;
+    }
+    if (tq.lane >= 0) soltarCarrilTactil(tq.lane);
+  }
+  var OPC_TOQUE = { passive: true };
+  function activarToque(root) {
+    root.addEventListener("pointerdown", onPointerDown, OPC_TOQUE);
+    root.addEventListener("pointermove", onPointerMove, OPC_TOQUE);
+    root.addEventListener("pointerup", onPointerUp, OPC_TOQUE);
+    root.addEventListener("pointercancel", onPointerUp, OPC_TOQUE);
+  }
+  function desactivarToque(root) {
+    root.removeEventListener("pointerdown", onPointerDown, OPC_TOQUE);
+    root.removeEventListener("pointermove", onPointerMove, OPC_TOQUE);
+    root.removeEventListener("pointerup", onPointerUp, OPC_TOQUE);
+    root.removeEventListener("pointercancel", onPointerUp, OPC_TOQUE);
   }
 
   // ---------- abrir / salir ----------
@@ -982,7 +1784,7 @@
     var tPrev = typeof getMasterSongTime === "function" ? getMasterSongTime() : 0;
     if (typeof pauseWaPlayback === "function") pauseWaPlayback();
 
-    var assets;
+    var assets, estilo = null;
     abriendo = true;
     var carga = document.createElement("div");
     carga.id = "ptm-carga";
@@ -990,6 +1792,13 @@
     document.body.appendChild(carga);
     try {
       assets = await cargarAssets();
+      try {
+        var modCtx = await contextoModMinimal();
+        estilo = await cargarEstiloNotas(modCtx, notaEstiloId());
+        prepararAtlas(estilo.note.atlas, estilo.note.pixel);
+        prepararAtlas(estilo.strum.atlas, estilo.strum.pixel);
+        if (!estilo.note.atlas || !estilo.strum.atlas) estilo = null;
+      } catch (eEstilo) { estilo = null; }
     } catch (e) {
       if (window.GCDAudio && typeof GCDAudio.reanudarPorExterno === "function") GCDAudio.reanudarPorExterno();
       var lang = typeof window.gcdIdioma === "function" ? window.gcdIdioma() : "es";
@@ -1006,6 +1815,10 @@
     notas.forEach(function (n) { if (n.fin - n.t > maxSus) maxSus = n.fin - n.t; });
     var down = false;
     try { down = localStorage.getItem(LS_DOWN) === "1"; } catch (e) {}
+    var movil = esMovil();
+    if (movil) down = true; // móvil: downscroll predeterminado
+    var botonPausa = null;
+    if (movil) { try { botonPausa = await cargarBotonPausa(); } catch (eP) { botonPausa = null; } }
 
     cancelarCaptura();
     asignaciones = leerAsignacionesSiExiste();
@@ -1017,13 +1830,18 @@
       speed: velocidad(), down: down, pausado: false, teclas: {}, asignaciones: asignaciones.map(function (a) { return a.slice(); }), sel: 0,
       ratings: [], bpm: Number(currentChartData.bpm) || 100,
       cambios: (Array.isArray(currentChartData.timeChanges) ? currentChartData.timeChanges : []).map(function (c) { return { t: Number(c && c.t) || 0, bpm: Number(c && c.bpm) || 0 }; }).sort(function (a, b) { return a.t - b.t; }),
-      strums: [], tPrev: tPrev, raf: 0, visibles: 0
+      strums: [], tPrev: tPrev, raf: 0, visibles: 0, estilo: estilo,
+      movil: movil, botonPausa: botonPausa, toques: {}, dedos: [0, 0, 0, 0], gesto: null, hitboxes: null, bp: null
     };
     S.ctx = S.canvas.getContext("2d", { alpha: true });
     for (var l = 0; l < 8; l++) S.strums.push({ press: false, confirm: 0, animT: 0, estado: "static", holds: [] });
     var hay = typeof hayAudioCargado === "function" ? hayAudioCargado() : !!(audioInst || audioVoice1 || audioVoice2);
     S.sinAudio = !hay;
-    S.pausaBotones = Array.prototype.slice.call(root.querySelectorAll("#ptm-pausa button"));
+    S.pausaBotones = Array.prototype.slice.call(root.querySelectorAll("#ptm-pausa button")).filter(function (b) {
+      if (movil && b.dataset.a === "scroll") { b.hidden = true; return false; }
+      return true;
+    });
+    if (movil) activarToque(root);
     S.entrada = true;
     medir();
     window.addEventListener("resize", medir);
@@ -1031,7 +1849,11 @@
     window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("blur", onBlur);
     var recorrido = (S.h + 120 * S.esc) / (PX_PER_MS * S.speed * S.esc);
-    S.relojBase = notas.length ? Math.min(0, notas[0].t - recorrido) : 0;
+    // Cuenta regresiva: FNF arranca 5 beats antes (beat según el BPM inicial).
+    var beatCd = 60000 / (S.bpm > 0 ? S.bpm : 100);
+    S.countdown = { beat: beatCd, hechos: [false, false, false, false], sprite: null, sonidos: [] };
+    var inicioCd = estilo ? -5 * beatCd : 0;
+    S.relojBase = Math.min(inicioCd, notas.length ? Math.min(0, notas[0].t - recorrido) : 0);
     S.relojT0 = performance.now();
     S.entrada = S.relojBase < 0;
     if (!S.entrada && !S.sinAudio && typeof startWaPlayback === "function") startWaPlayback(0);
@@ -1042,12 +1864,13 @@
     if (!S) return;
     cancelAnimationFrame(S.raf);
     detenerMusicaPausa();
+    detenerSonidosCountdown();
     if (typeof pauseWaPlayback === "function") pauseWaPlayback();
     window.removeEventListener("resize", medir);
     window.removeEventListener("keydown", onKeyDown, true);
     window.removeEventListener("keyup", onKeyUp, true);
     window.removeEventListener("blur", onBlur);
-    var v = S.root.querySelector("#ptm-fondo"); try { v.pause(); v.removeAttribute("src"); v.load(); } catch (e) {}
+    if (S.movil) desactivarToque(S.root);
     S.root.remove();
     var tPrev = S.tPrev;
     S = null;
@@ -1064,7 +1887,13 @@
       return { activo: true, pausado: S.pausado, down: S.down, t: tiempoMs(), notas: S.notas.length, visibles: S.visibles, speed: S.speed,
         hits: S.notas.filter(function (n) { return n.hit; }).length, miss: S.notas.filter(function (n) { return n.miss; }).length,
         assets: { strum: !!S.assets.strum, notes: !!S.assets.notes, hold: !!S.assets.hold, font: !!S.assets.font, pauseMusic: !S.assets.pauseMusic.paused },
-        fondo: (function () { var v = S.root.querySelector("#ptm-fondo"); return { src: v.currentSrc, w: v.videoWidth, err: !!v.error }; })() };
+        estilo: S.estilo ? { id: S.estilo.id, cadena: S.estilo.cadena, mod: S.estilo.mod,
+          note: S.estilo.note.atlas ? S.estilo.note.atlas.tipo : null, strum: S.estilo.strum.atlas ? S.estilo.strum.atlas.tipo : null,
+          hold: !!S.estilo.hold.img, pixel: S.estilo.note.pixel,
+          ratings: Object.keys(S.estilo.ratings).filter(function (k) { return !!S.estilo.ratings[k].img; }),
+          countdown: Object.keys(S.estilo.countdown).map(function (k) { var c = S.estilo.countdown[k]; return k + (c.img ? ":img" : "") + (c.sound ? ":snd" : ""); }) } : null,
+        countdown: S.countdown ? { beat: S.countdown.beat, hechos: S.countdown.hechos.slice(), sprite: S.countdown.sprite ? S.countdown.sprite.paso === S.estilo.countdown.three ? "three" : S.countdown.sprite.paso === S.estilo.countdown.two ? "two" : S.countdown.sprite.paso === S.estilo.countdown.one ? "one" : "go" : null } : null,
+        fondo: (function () { var v = S.root.querySelector("#ptm-fondo"); return { src: v.currentSrc || v.src, w: v.naturalWidth, err: !v.naturalWidth }; })() };
     }
   };
 })();

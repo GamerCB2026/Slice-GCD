@@ -60,7 +60,7 @@
     <link rel="stylesheet" href="css/Idiomas.css?v=083cee">
     <link rel="stylesheet" href="css/Descargas.css?v=084pg38">
     <link rel="stylesheet" href="css/InterfaceGCD.css?v=090sx21">
-    <link rel="stylesheet" href="css/MenuReworkGCD.css?v=091r7">
+    <link rel="stylesheet" href="css/MenuReworkGCD.css?v=091r41">
     <link rel="stylesheet" href="css/RendimientoGCD.css?v=090sx22">
     <link rel="stylesheet" href="css/MovilGCD.css?v=083t32">
     <link rel="stylesheet" href="css/ProyectosGCD.css?v=090sx20">
@@ -75,7 +75,7 @@
     <link rel="stylesheet" href="css/StyleCamera.css?v=090sg1">
     <link rel="stylesheet" href="css/StyleShader.css?v=090sh1">
     <link rel="stylesheet" href="css/NavidadGCD.css?v=091r2">
-<link rel="stylesheet" href="css/PlayTestMinimalGCD.css?v=091r26">
+<link rel="stylesheet" href="css/PlayTestMinimalGCD.css?v=091r40">
 </head>
 <body class="gcd-left-hidden">
     <div class="beta-badge">V0.9.0 B2 <span class="beta-badge-name">Shader Editor X Style Editor</span></div>
@@ -985,6 +985,11 @@
             <input id="metadata-album" class="events-field" type="text" oninput="actualizarMetadataDesdeInterfaz()">
             <label class="events-field-label" for="metadata-stickers">Stickers</label>
             <input id="metadata-stickers" class="events-field" type="text" placeholder="(vacío = los del personaje)" title="playData.stickerPack de V-Slice (ej: standard-bf). Vacío = se usan los stickers del personaje." oninput="actualizarMetadataDesdeInterfaz()">
+            <label class="events-field-label" for="metadata-notestyle">Flechas</label>
+            <select id="metadata-notestyle" class="events-field" onchange="actualizarMetadataDesdeInterfaz()">
+                <option value="funkin">funkin</option>
+                <option value="pixel">pixel</option>
+            </select>
             <label class="events-field-label" for="metadata-difficulty" id="metadata-difficulty-label">Dificultad (1-15)</label>
             <input id="metadata-difficulty" class="events-field" type="number" min="1" max="15" step="1" oninput="actualizarMetadataDesdeInterfaz()">
             <div class="metadata-section-title">PERSONAJES</div>
@@ -1452,7 +1457,7 @@
     <script src="js/AnimateAtlas.js?v=091r12"></script>
     <script src="js/VisualizarPersonajes.js?v=091r20"></script>
     <script src="js/NoteEvents.js?v=091r13"></script>
-    <script src="js/ImportarEventos.js?v=082n3"></script>
+    <script src="js/ImportarEventos.js?v=091r36"></script>
     <script src="js/astc.js?v=082n3"></script>
     <script src="js/ImagenesASTC.js?v=090sx5"></script>
     <script src="js/ModoLibre.js?v=083pg14"></script>
@@ -1460,8 +1465,8 @@
     <script src="js/CharteoRapido.js?v=084pg35"></script>
     <script src="js/SeleccionDistancia.js?v=082r5"></script>
     <script src="js/GestoSustainGCD.js?v=091r17"></script>
-    <script src="js/ImportChart.js?v=091r17"></script>
-    <script src="js/archivador.js?v=084pg42"></script>
+    <script src="js/ImportChart.js?v=091r37"></script>
+    <script src="js/archivador.js?v=091r37"></script>
     <script src="js/Variaciones.js?v=083pg20"></script>
     <script src="js/ImportarJsonGCD.js?v=083pg14"></script>
     <script src="js/StageDefaults.js?v=083f"></script>
@@ -1480,9 +1485,9 @@
 <script src="js/CameraScripts.js?v=084pg35"></script>
 <script src="js/CameraEditor.js?v=091r13"></script>
 <script src="js/ShaderEditor.js?v=090sx19"></script>
-    <script src="js/menu.js?v=091r23"></script>
-    <script src="js/FnfLauncherGCD.js?v=091r23"></script>
-    <script src="js/PlayTestMinimalGCD.js?v=091r27"></script>
+    <script src="js/menu.js?v=091r36"></script>
+    <script src="js/FnfLauncherGCD.js?v=091r41"></script>
+    <script src="js/PlayTestMinimalGCD.js?v=091r40"></script>
     <script src="js/GCDUpdate.js?v=091r16"></script>
 <script src="js/Tema.js?v=082r5b"></script>
 <script src="js/PantallaCompleta.js?v=084pg35"></script>
@@ -1496,13 +1501,13 @@
 <script src="js/TemasEditoresGCD.js?v=084pg35"></script>
 <script src="js/PantallaCarga.js?v=083t32"></script>
 <script src="js/Descargas.js?v=084pg41"></script>
-<script src="js/i18n-en.js?v=091r26"></script>
-<script src="js/i18n-pt.js?v=091r26"></script>
+<script src="js/i18n-en.js?v=091r40"></script>
+<script src="js/i18n-pt.js?v=091r40"></script>
 <script src="js/i18n.js?v=083t38"></script>
-<script src="js/InterfaceGCD.js?v=090sx21"></script>
-<script src="js/MenuReworkGCD.js?v=091r7"></script>
+<script src="js/InterfaceGCD.js?v=091r30"></script>
+<script src="js/MenuReworkGCD.js?v=091r36"></script>
 <script src="js/HxcVisualAnalyzer.js?v=091r13"></script>
-<script src="js/ModsReworkGCD.js?v=091r22"></script>
+<script src="js/ModsReworkGCD.js?v=091r41"></script>
 <script src="js/ProyectosGCD.js?v=090sx20"></script>
 <script src="js/ComodidadGCD.js?v=083pg11"></script>
 <script src="js/SoporteGCD.js?v=084pg42"></script>

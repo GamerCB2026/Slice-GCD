@@ -9,6 +9,7 @@
 #ptm-pausa .ptm-menu{position:absolute;inset:0}
 #ptm-pausa button{position:absolute;left:0;top:0;display:block;margin:0;padding:0;border:0;background:transparent;cursor:default;opacity:.6;transition:transform .33s cubic-bezier(.25,1,.5,1),opacity .2s ease;outline:none}
 #ptm-pausa button.ptm-sel{opacity:1}
+#ptm-pausa button[hidden]{display:none}
 #ptm-pausa canvas{display:block;width:100%;height:100%;pointer-events:none}
 #ptm-root,#ptm-root *,#ptm-carga{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #ptm-ajustes{display:block}

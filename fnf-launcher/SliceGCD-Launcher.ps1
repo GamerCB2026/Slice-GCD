@@ -2,7 +2,8 @@
 # Invocado desde protocolo slicegcd://play?file=...&song=...&diff=...&var=...&ver=...
 param(
   [Parameter(Position = 0)]
-  [string]$UriArg = ""
+  [string]$UriArg = "",
+  [switch]$SoloPreparar
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,6 +19,89 @@ function Ensure-Dir([string]$dirPath) {
   if (-not [System.IO.Directory]::Exists($dirPath)) {
     [System.IO.Directory]::CreateDirectory($dirPath) | Out-Null
   }
+}
+
+function Ruta-Segura([string]$base, [string]$rel) {
+  $baseFull = [System.IO.Path]::GetFullPath($base).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+  $rel = $rel.Replace('/', '\')
+  $full = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($baseFull, $rel))
+  if (-not $full.StartsWith($baseFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Ruta no valida en el paquete: $rel"
+  }
+  return $full
+}
+
+$dirsCreados = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+function Preparar-Destino([string]$dest) {
+  $parent = [System.IO.Path]::GetDirectoryName($dest)
+  if ($dirsCreados.Add($parent)) { Ensure-Dir $parent }
+  if ([System.IO.File]::Exists($dest)) {
+    $attr = [System.IO.File]::GetAttributes($dest)
+    if (($attr -band [System.IO.FileAttributes]::ReadOnly) -ne 0) {
+      [System.IO.File]::SetAttributes($dest, ($attr -band (-bnot [System.IO.FileAttributes]::ReadOnly)))
+    }
+  }
+}
+
+function Extraer-Entrada($entry, [string]$base, [string]$rel) {
+  $dest = Ruta-Segura $base $rel
+  Preparar-Destino $dest
+  $inputStream = $entry.Open()
+  try {
+    $outputStream = [System.IO.File]::Create($dest)
+    try { $inputStream.CopyTo($outputStream, 1048576) }
+    finally { $outputStream.Dispose() }
+  } finally { $inputStream.Dispose() }
+}
+
+function Ruta-ModCompleto([string]$rel) {
+  $p = $rel.Replace('\', '/')
+  if ($p -match '^assets/(gameplay/|ui/|data/|images/|scripts/|songs/|sounds/|music/|videos/|fonts/|shaders/|_merge/|_append/|[^/]+/(images|sounds|music|data|scripts)/)') {
+    $p = $p.Substring(7)
+  }
+  if ($p -match '^(_merge|_append|_prepend|_replace)/(.+)$') {
+    $pre = $Matches[1].ToLower() + "/"
+    $p = $Matches[2]
+    if ($p -match '^assets/(gameplay/|ui/|data/|images/|scripts/|songs/|sounds/|music/|videos/|fonts/|shaders/|_merge/|_append/|[^/]+/(images|sounds|music|data|scripts)/)') {
+      $p = $p.Substring(7)
+    }
+    $p = $pre + $p
+  }
+  return $p
+}
+
+function Copiar-ArchivoMod([string]$src, [string]$base, [string]$rel) {
+  $dest = Ruta-Segura $base $rel
+  Preparar-Destino $dest
+  [System.IO.File]::Copy($src, $dest, $true)
+  $attr = [System.IO.File]::GetAttributes($dest)
+  if (($attr -band [System.IO.FileAttributes]::ReadOnly) -ne 0) {
+    [System.IO.File]::SetAttributes($dest, ($attr -band (-bnot [System.IO.FileAttributes]::ReadOnly)))
+  }
+}
+
+function Subcarpetas([string]$dir) {
+  if ($dir -and [System.IO.Directory]::Exists($dir)) {
+    try { foreach ($d in [System.IO.Directory]::GetDirectories($dir)) { $d } } catch {}
+  }
+}
+
+function Buscar-Preview5([string[]]$bases) {
+  foreach ($base in $bases) {
+    $exacto = [System.IO.Path]::Combine($base, "[WINDOWS] Public Playtest Build (v0.9 Feature Preview #5)")
+    if ([System.IO.File]::Exists([System.IO.Path]::Combine($exacto, "Funkin.exe"))) { return $exacto }
+  }
+  foreach ($base in $bases) {
+    foreach ($d in @(Subcarpetas $base)) {
+      if ([System.IO.Path]::GetFileName($d) -match '(?i)preview[\s_#-]*5') {
+        if ([System.IO.File]::Exists([System.IO.Path]::Combine($d, "Funkin.exe"))) { return $d }
+        foreach ($sub in @(Subcarpetas $d)) {
+          if ([System.IO.File]::Exists([System.IO.Path]::Combine($sub, "Funkin.exe"))) { return $sub }
+        }
+      }
+    }
+  }
+  return ""
 }
 
 Set-Content -LiteralPath $logPath -Value "=== Slice GCD FNF Launcher ===" -Encoding UTF8 -ErrorAction SilentlyContinue
@@ -103,9 +187,33 @@ try {
   # 3. Extraer a carpeta temporal de staging
   $stageDir = Join-Path $env:TEMP ("slicegcd-stage-" + $PID + "-" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
   Ensure-Dir $stageDir
-  [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $stageDir)
+  $esCompleto = $false
+  $archivoZip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+  try {
+    $entradaCfg = $archivoZip.GetEntry("slicegcd-launch.json")
+    if ($entradaCfg) {
+      $lectorCfg = New-Object System.IO.StreamReader($entradaCfg.Open(), [System.Text.Encoding]::UTF8)
+      try { $cfgInicial = $lectorCfg.ReadToEnd() | ConvertFrom-Json }
+      finally { $lectorCfg.Dispose() }
+      if ($cfgInicial.modCompleto) { $esCompleto = $true }
+    }
+    if ($esCompleto) {
+      # El mod completo se extraera directamente a su destino, sin una copia temporal adicional.
+      foreach ($entry in $archivoZip.Entries) {
+        $n = $entry.FullName.Replace('\', '/')
+        if ($n.StartsWith("mod_completo/") -or $n.EndsWith("/")) { continue }
+        Extraer-Entrada $entry $stageDir $n
+      }
+    }
+  } finally {
+    $archivoZip.Dispose()
+  }
+  if (-not $esCompleto) {
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $stageDir)
+  }
 
   $launchJsonPath = Join-Path $stageDir "slicegcd-launch.json"
+  $cfg = $null
   $songId = $qSong
   $diff = $qDiff
   $variation = $qVar
@@ -128,7 +236,7 @@ try {
 
   # 4. Resolver instalacion de FNF (v0.8.7 vs Preview 5, con fallback automatico)
   $v087Dir = "C:\Users\Windows\Downloads\funkin-windows-64bit"
-  $p5Dir   = "C:\Users\Windows\Downloads\[WINDOWS] Public Playtest Build (v0.9 Feature Preview #5)"
+  $p5Dir   = "C:\Users\Windows\Downloads\Project Grok Bot\[WINDOWS] Public Playtest Build (v0.9 Feature Preview #5)"
 
   $cfgPathsFile = Join-Path $scriptDir "fnf-paths.json"
   if ([System.IO.File]::Exists($cfgPathsFile)) {
@@ -137,6 +245,33 @@ try {
       if ($pcfg.v087) { $v087Dir = [string]$pcfg.v087 }
       if ($pcfg.preview5) { $p5Dir = [string]$pcfg.preview5 }
     } catch {}
+  }
+
+  if (-not [System.IO.File]::Exists((Join-Path $p5Dir "Funkin.exe"))) {
+    $p5Bases = @(
+      (Join-Path $downloadsDir "Project Grok Bot"),
+      $downloadsDir
+    )
+    # Preferir la carpeta actual solo si existe; despues buscar en la ubicacion anterior.
+    $encontradoP5 = Buscar-Preview5 $p5Bases
+    if (-not $encontradoP5) {
+      $contenedorProyecto = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $scriptDir))
+      if ($contenedorProyecto -and $p5Bases -notcontains $contenedorProyecto) {
+        $encontradoP5 = Buscar-Preview5 @($contenedorProyecto)
+      }
+    }
+    if ($encontradoP5) { $p5Dir = $encontradoP5 }
+  }
+
+  if (-not [System.IO.File]::Exists((Join-Path $v087Dir "Funkin.exe"))) {
+    foreach ($base in @((Join-Path $downloadsDir "Project Grok Bot"), $downloadsDir, (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $scriptDir))))) {
+      if (-not $base) { continue }
+      $candV087 = [System.IO.Path]::Combine($base, "funkin-windows-64bit")
+      if ([System.IO.File]::Exists([System.IO.Path]::Combine($candV087, "Funkin.exe"))) {
+        $v087Dir = $candV087
+        break
+      }
+    }
   }
 
   $hasV087 = [System.IO.File]::Exists((Join-Path $v087Dir "Funkin.exe"))
@@ -161,15 +296,74 @@ try {
   # 5. Construir mod Polymod en mods/slicegcd-test (usando .NET IO para soportar corchetes [WINDOWS])
   $modsDir = Join-Path $fnfDir "mods"
   Ensure-Dir $modsDir
-  $modDir = Join-Path $modsDir $modName
+  $destinoMod = Join-Path $modsDir $modName
+  $directRoot = ""
+  if ($esCompleto -and $cfg.modCompleto.rutaLocal) {
+    $directRoot = [string]$cfg.modCompleto.rutaLocal
+    if ($cfg.modCompleto.raiz) { $directRoot = Ruta-Segura $directRoot ([string]$cfg.modCompleto.raiz) }
+    if (-not [System.IO.Directory]::Exists($directRoot)) { throw "No se encontro la carpeta original del mod: $directRoot" }
+    $srcCheck = [System.IO.Path]::GetFullPath($directRoot).TrimEnd('\') + '\'
+    $dstCheck = [System.IO.Path]::GetFullPath($destinoMod).TrimEnd('\') + '\'
+    if ($srcCheck.StartsWith($dstCheck, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $dstCheck.StartsWith($srcCheck, [System.StringComparison]::OrdinalIgnoreCase)) {
+      throw "La carpeta original del mod coincide con la carpeta temporal de PlayTest."
+    }
+  }
+  if ($SoloPreparar -and [System.IO.Directory]::Exists($destinoMod)) {
+    throw "Ya existe un mod temporal; no se reemplaza durante la prueba."
+  }
+  $modDir = $destinoMod
   if ([System.IO.Directory]::Exists($modDir)) {
     [System.IO.Directory]::Delete($modDir, $true)
   }
   Ensure-Dir $modDir
 
+  $copiadosCompletos = 0
+  if ($esCompleto) {
+    if ($directRoot) {
+      $pendientes = New-Object 'System.Collections.Generic.Stack[string]'
+      $pendientes.Push($directRoot)
+      while ($pendientes.Count -gt 0) {
+        $actual = $pendientes.Pop()
+        foreach ($srcFile in [System.IO.Directory]::GetFiles($actual)) {
+          $rel = $srcFile.Substring($directRoot.TrimEnd('\').Length).TrimStart('\').Replace('\', '/')
+          if ($rel -match '(^|/)__MACOSX/') { continue }
+          Copiar-ArchivoMod $srcFile $modDir (Ruta-ModCompleto $rel)
+          $copiadosCompletos++
+        }
+        foreach ($subDir in [System.IO.Directory]::GetDirectories($actual)) {
+          if (([System.IO.File]::GetAttributes($subDir) -band [System.IO.FileAttributes]::ReparsePoint) -eq 0) {
+            $pendientes.Push($subDir)
+          }
+        }
+      }
+      Write-Log "Mod completo copiado desde disco: $directRoot ($copiadosCompletos archivos)"
+    } else {
+      $archivoZip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+      try {
+        foreach ($entry in $archivoZip.Entries) {
+          $n = $entry.FullName.Replace('\', '/')
+          if (-not $n.StartsWith("mod_completo/") -or $n.EndsWith("/")) { continue }
+          Extraer-Entrada $entry $modDir ($n.Substring(13))
+          $copiadosCompletos++
+        }
+      } finally { $archivoZip.Dispose() }
+      Write-Log "Mod completo extraido del paquete: $copiadosCompletos archivos"
+    }
+
+    $overlay = Join-Path $stageDir "mod_assets"
+    if ([System.IO.Directory]::Exists($overlay)) {
+      foreach ($f in [System.IO.Directory]::EnumerateFiles($overlay, "*", [System.IO.SearchOption]::AllDirectories)) {
+        $rel = $f.Substring($overlay.Length).TrimStart('\').Replace('\', '/')
+        if ($rel -ieq "_polymod_meta.json") { continue }
+        Copiar-ArchivoMod $f $modDir $rel
+      }
+    }
+  }
+
   # Copiar assets extra del mod (si vienen en mod_assets/)
   $modAssetsSrc = Join-Path $stageDir "mod_assets"
-  if ([System.IO.Directory]::Exists($modAssetsSrc)) {
+  if (-not $esCompleto -and [System.IO.Directory]::Exists($modAssetsSrc)) {
     # Compatibilidad con paquetes anteriores que conservaban la carpeta contenedora del mod.
     $rootMeta = @(Get-ChildItem -LiteralPath $modAssetsSrc -Recurse -File -Filter "_polymod_meta.json" | Sort-Object { $_.FullName.Length })
     if ($rootMeta.Count -gt 0) {
@@ -243,7 +437,18 @@ try {
     license = "Apache-2.0"
   }
   $metaJson = $metaObj | ConvertTo-Json -Depth 4
-  [System.IO.File]::WriteAllText((Join-Path $modDir "_polymod_meta.json"), $metaJson, (New-Object System.Text.UTF8Encoding($false)))
+  $metaPath = Join-Path $modDir "_polymod_meta.json"
+  if ($esCompleto -and [System.IO.File]::Exists($metaPath)) {
+    try {
+      $originalMeta = [System.IO.File]::ReadAllText($metaPath) | ConvertFrom-Json
+      if ($originalMeta -is [System.Management.Automation.PSCustomObject]) {
+        $originalMeta | Add-Member -NotePropertyName api_version -NotePropertyValue $apiVer -Force
+        $metaJson = $originalMeta | ConvertTo-Json -Depth 30
+      }
+    } catch { Write-Log "Se usa metadata temporal: no se pudo leer la metadata original." }
+  }
+  Preparar-Destino $metaPath
+  [System.IO.File]::WriteAllText($metaPath, $metaJson, (New-Object System.Text.UTF8Encoding($false)))
 
   # Escapar strings para HScript
   function Esc-Hx([string]$s) {
@@ -310,6 +515,7 @@ class SliceGCDAutoLaunch extends Module
   }
 }
 "@
+    Preparar-Destino (Join-Path $hxcDir "SliceGCDAutoLaunch.hxc")
     [System.IO.File]::WriteAllText((Join-Path $hxcDir "SliceGCDAutoLaunch.hxc"), $hxcCode, (New-Object System.Text.UTF8Encoding($false)))
   } else {
     $hxcDir = Join-Path $modDir "scripts\modules"
@@ -367,12 +573,150 @@ class SliceGCDAutoLaunch extends Module
   }
 }
 "@
+    Preparar-Destino (Join-Path $hxcDir "SliceGCDAutoLaunch.hxc")
     [System.IO.File]::WriteAllText((Join-Path $hxcDir "SliceGCDAutoLaunch.hxc"), $hxcCode, (New-Object System.Text.UTF8Encoding($false)))
+  }
+
+  # Si se lanza en v0.8.7 y el mod temporal trae estructura Preview 5 (gameplay/ o ui/),
+  # adaptarlo a la estructura v0.8.7 aunque el paquete se haya armado para Preview 5.
+  function Convertir-RutaV087([string]$rel) {
+    $poly = ""
+    $p = $rel
+    if ($p -match '^(_merge|_append|_prepend|_replace)/(.+)$') { $poly = $Matches[1] + "/"; $p = $Matches[2] }
+    if ($p -notmatch '^(gameplay|ui)/') { return $rel }
+    $audio = $p -match '\.(ogg|mp3|wav|flac)$'
+    if ($p -match '^gameplay/(stages|characters|notestyles)/([^/]+)/([^/]+)\.json$') {
+      if ($Matches[3] -ieq $Matches[2]) { return $poly + "data/" + $Matches[1].ToLower() + "/" + $Matches[2] + ".json" }
+    }
+    if ($p -match '^gameplay/(stages|characters|notestyles)/([^/]+)/(.+)\.hxc?$') {
+      $tipo = $Matches[1].ToLower(); $id = $Matches[2]; $n = $Matches[3]
+      if ($n -ieq $id) { return $poly + "scripts/" + $tipo + "/" + $id + ".hxc" }
+      return $poly + "scripts/classes/" + ($n -replace '^.*/', '') + ".hxc"
+    }
+    if ($p -match '^gameplay/characters/[^/]+/(icon-[^/]+\.png)$') { return $poly + "images/icons/" + $Matches[1] }
+    if ($p -match '^gameplay/songs/([^/]+)/(.+)$') {
+      $sid = $Matches[1]; $rest = $Matches[2]
+      if ($rest -match '^[^/]+\.json$' -and $rest -match '-(chart|metadata)(-[^/]*)?\.json$') { return $poly + "data/songs/" + $sid + "/" + $rest }
+      if ($audio -and $rest -notmatch '/') { return $poly + "songs/" + $sid + "/" + $rest }
+      if ($esCompleto -and $rest -match '\.hxc?$') {
+        $n = ($rest -replace '^.*/', '') -replace '\.hxc?$', ''
+        if ($n -ieq $sid -or $n -like ($sid + "-*")) { return $poly + "scripts/songs/" + $n + ".hxc" }
+        return $poly + "scripts/classes/" + $n + ".hxc"
+      }
+    }
+    if ($p -match '^gameplay/notekinds/(.+)$') { return $poly + "scripts/notekinds/" + $Matches[1] }
+    if ($p -match '^gameplay/dialogue/(boxes|conversations|speakers)/(.+)$') { return $poly + "scripts/dialogue/" + $Matches[1] + "/" + $Matches[2] }
+    if ($p -match '^(?:gameplay|ui)/scripts/(.+)$') { return $poly + "scripts/" + $Matches[1] }
+    if ($p -match '^(?:gameplay|ui)/shaders/([^/]+\.(?:frag|vert|glsl))$') { return $poly + "shaders/" + $Matches[1] }
+    if ($p -match '^ui/shaders/([^/]+\.hxc)$') { return $poly + "scripts/shaders/" + $Matches[1] }
+    if ($p -match '^ui/fonts/(.+)$') { return $poly + "fonts/" + $Matches[1] }
+    $logico = $p -replace '^gameplay/', ''
+    if ($audio) { return $poly + "shared/sounds/" + $logico }
+    return $poly + "shared/images/" + $logico
+  }
+
+  function Convertir-RefV087([string]$v) {
+    if ($v -notmatch '^(gameplay|ui)/') { return $v }
+    $ext = ""
+    $s = $v
+    if ($s -match '^(.+?)(\.(png|xml|txt|ogg|mp3|wav|webp|jpg|jpeg|astc))$') { $s = $Matches[1]; $ext = $Matches[2] }
+    $logico = $s -replace '^gameplay/', ''
+    return "shared:" + $logico + $ext
+  }
+
+  if (-not $useP5) {
+    $dirsTop = @(Get-ChildItem -LiteralPath $modDir -Directory -Force)
+    $hayP5 = @($dirsTop | Where-Object { $_.Name -match '^(gameplay|ui)$' }).Count -gt 0
+    if (-not $hayP5) {
+      $hayP5 = @($dirsTop | Where-Object { $_.Name -match '^_(merge|append|prepend|replace)$' } | ForEach-Object {
+        Get-ChildItem -LiteralPath $_.FullName -Directory -Force | Where-Object { $_.Name -match '^(gameplay|ui)$' }
+      }).Count -gt 0
+    }
+    if ($hayP5) {
+      Write-Log "Adaptando estructura Preview 5 del mod temporal a v0.8.7..."
+      $archivos = @(Get-ChildItem -LiteralPath $modDir -Recurse -File -Force)
+      $rels = @{}
+      foreach ($f in $archivos) { $rels[$f.FullName] = $f.FullName.Substring($modDir.Length).TrimStart('\', '/').Replace('\', '/') }
+      $atlasMap = @{}
+      foreach ($r in $rels.Values) {
+        if ($r -match '(^|/)animation\.json$') {
+          $a = $r -replace '/[^/]+$', ''
+          $atlasMap[$a] = $a
+        }
+      }
+      $movidos = 0
+      foreach ($f in $archivos) {
+        $rel = $rels[$f.FullName]
+        if ($rel -ieq "_polymod_meta.json" -or $rel -ieq "scripts/modules/SliceGCDAutoLaunch.hxc") { continue }
+        $core = $rel -replace '^(_merge|_append|_prepend|_replace)/', ''
+        if ($core -notmatch '^(gameplay|ui)/') { continue }
+        $atlasBase = $null
+        $idx = $rel.LastIndexOf('/')
+        while ($idx -gt 0) {
+          $parent = $rel.Substring(0, $idx)
+          if ($atlasMap.ContainsKey($parent)) { $atlasBase = $atlasMap[$parent]; break }
+          $idx = $parent.LastIndexOf('/')
+        }
+        if ($atlasBase -and $rel -notmatch '\.hxc?$') {
+          $dest = (Convertir-RutaV087 $atlasBase) + $rel.Substring($atlasBase.Length)
+        } else {
+          $dest = Convertir-RutaV087 $rel
+        }
+        if ($dest -eq $rel) { continue }
+        $destFull = Join-Path $modDir ($dest.Replace('/', '\'))
+        if ([System.IO.File]::Exists($destFull)) {
+          # Ya existe el equivalente (p. ej. icono repetido): quitar el original Preview 5
+          try { [System.IO.File]::Delete($f.FullName) } catch {}
+          continue
+        }
+        Ensure-Dir (Split-Path -Parent $destFull)
+        if ($rel -match '\.(json|hxc|hx)$') {
+          $txt = [System.IO.File]::ReadAllText($f.FullName)
+          if ($rel -match '\.json$') {
+            $txt = [regex]::Replace($txt, '("(?:assetPath|audioPath|imagePath|soundPath|musicPath)"\s*:\s*")([^"]+)(")', {
+              param($mm) $mm.Groups[1].Value + (Convertir-RefV087 $mm.Groups[2].Value) + $mm.Groups[3].Value
+            })
+            if ($dest -match '^(_merge/|_append/|_prepend/|_replace/)?data/(stages|characters|notestyles)/[^/]+\.json$' -and $txt -notmatch '"version"\s*:\s*"1\.0\.\d+"') {
+              if ($txt -match '"version"\s*:') { $txt = [regex]::Replace($txt, '"version"\s*:\s*"[^"]*"', '"version": "1.0.2"') }
+              else { $txt = [regex]::Replace($txt, '^\s*\{', "{`n  `"version`": `"1.0.2`",", 1) }
+            }
+          } else {
+            $txt = [regex]::Replace($txt, '(["''])((?:gameplay|ui)/[^"''\r\n]+)\1', {
+              param($mm) $mm.Groups[1].Value + (Convertir-RefV087 $mm.Groups[2].Value) + $mm.Groups[1].Value
+            })
+          }
+          [System.IO.File]::WriteAllText($destFull, $txt, (New-Object System.Text.UTF8Encoding($false)))
+          [System.IO.File]::Delete($f.FullName)
+        } else {
+          [System.IO.File]::Move($f.FullName, $destFull)
+        }
+        $movidos++
+      }
+      foreach ($d in @("gameplay", "ui", "_merge\gameplay", "_merge\ui", "_append\gameplay", "_append\ui", "_prepend\gameplay", "_prepend\ui", "_replace\gameplay", "_replace\ui")) {
+        $dd = Join-Path $modDir $d
+        if ([System.IO.Directory]::Exists($dd) -and @(Get-ChildItem -LiteralPath $dd -Recurse -File -Force).Count -eq 0) {
+          [System.IO.Directory]::Delete($dd, $true)
+        }
+      }
+      Write-Log "Archivos adaptados a v0.8.7: $movidos"
+    }
+  }
+
+  # La song actual siempre tiene prioridad, incluso despues de adaptar la estructura.
+  if ($esCompleto -and [System.IO.Directory]::Exists($songSrc)) {
+    foreach ($f in [System.IO.Directory]::GetFiles($songSrc)) {
+      $n = [System.IO.Path]::GetFileName($f)
+      if ($n -ieq "manifest.json") { continue }
+      if ($useP5) { $rel = "gameplay/songs/" + $songId + "/" + $n }
+      elseif ([System.IO.Path]::GetExtension($n) -ieq ".json") { $rel = "data/songs/" + $songId + "/" + $n }
+      else { $rel = "songs/" + $songId + "/" + $n }
+      Copiar-ArchivoMod $f $modDir $rel
+    }
   }
 
   # En Preview 5, asegurar que slicegcd-test este habilitado en mods/enabled.txt
   $enabledPath = Join-Path $modsDir "enabled.txt"
-  if ($useP5) {
+  if ($useP5 -and -not $SoloPreparar) {
     $lines = @()
     if ([System.IO.File]::Exists($enabledPath)) {
       $lines = @(Get-Content -LiteralPath $enabledPath -Encoding UTF8 | Where-Object { $_.Trim() -ne "" })
@@ -395,15 +739,21 @@ class SliceGCDAutoLaunch extends Module
 
   # 6. Lanzar Funkin.exe con ProcessStartInfo (sin expandir corchetes [WINDOWS]) y limpiar al salir
   $exePath = Join-Path $fnfDir "Funkin.exe"
-  Write-Log "Iniciando: $exePath"
-  $psi = New-Object System.Diagnostics.ProcessStartInfo
-  $psi.FileName = $exePath
-  $psi.WorkingDirectory = $fnfDir
-  $psi.UseShellExecute = $true
-  $proc = [System.Diagnostics.Process]::Start($psi)
-  if ($proc) {
-    $proc.WaitForExit()
-    Write-Log "Funkin.exe cerrado (exit=$($proc.ExitCode)). Limpiando mod temporal..."
+  if ($SoloPreparar) {
+    Write-Log "Prueba de armado completada sin abrir FNF: $modDir"
+    Write-Output "MOD_PREPARADO=$modDir"
+    $conservarPrueba = $true
+  } else {
+    Write-Log "Iniciando: $exePath"
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $exePath
+    $psi.WorkingDirectory = $fnfDir
+    $psi.UseShellExecute = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    if ($proc) {
+      $proc.WaitForExit()
+      Write-Log "Funkin.exe cerrado (exit=$($proc.ExitCode)). Limpiando mod temporal..."
+    }
   }
 } catch {
   Write-Log ("ERROR: " + $_.Exception.Message)
@@ -412,7 +762,7 @@ class SliceGCDAutoLaunch extends Module
   if ($stageDir -and [System.IO.Directory]::Exists($stageDir)) {
     try { [System.IO.Directory]::Delete($stageDir, $true) } catch {}
   }
-  if ($modDir -and [System.IO.Directory]::Exists($modDir)) {
+  if (-not $conservarPrueba -and $modDir -and [System.IO.Directory]::Exists($modDir)) {
     Start-Sleep -Milliseconds 300
     try { [System.IO.Directory]::Delete($modDir, $true) } catch {}
   }

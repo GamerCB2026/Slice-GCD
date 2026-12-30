@@ -126,12 +126,47 @@
     return i >= 0 ? s.slice(0, i) : "";
   }
 
+  /* Detección por estructura real (no por lo que declare el mod):
+     Preview 5: gameplay/... o ui/... en la raíz del mod (o dentro de _merge/_append/...).
+     v0.8.7: data/..., songs/..., shared/... (data/ui, images/ui, shared/music/gameplay NO son Preview 5).
+     Con señales mezcladas gana la mayoría de archivos. */
+  var RAIZ_MOD_GCD = /^(gameplay|ui|data|images|scripts|songs|sounds|music|videos|fonts|shaders|shared|preload|tutorial|week\d+|weekend\d+|_merge|_append|_prepend|_replace|source|credits)$/i;
+
+  function quitarEnvoltorioMod(paths) {
+    var lista = (paths || []).map(norm).filter(Boolean);
+    for (var vuelta = 0; vuelta < 3; vuelta++) {
+      var carpetas = {};
+      var conocida = false;
+      var sueltosOk = true;
+      lista.forEach(function (p) {
+        var partes = p.split("/");
+        var seg = partes[0];
+        if (partes.length === 1) {
+          if (!/^(_polymod_.*|readme.*|leeme.*|license.*|.*\.(txt|md))$/i.test(seg)) sueltosOk = false;
+          return;
+        }
+        carpetas[seg.toLowerCase()] = seg;
+        if (RAIZ_MOD_GCD.test(seg)) conocida = true;
+      });
+      var claves = Object.keys(carpetas);
+      if (conocida || claves.length !== 1 || !sueltosOk) break;
+      var env = carpetas[claves[0]];
+      lista = lista.map(function (p) {
+        return p.slice(0, env.length + 1).toLowerCase() === env.toLowerCase() + "/" ? p.slice(env.length + 1) : p;
+      });
+    }
+    return lista;
+  }
+
   function detectarVersionMod(paths) {
-    var preview = (paths || []).some(function (raw) {
-      var low = norm(raw).toLowerCase();
-      return /(^|\/)(gameplay|ui)\//.test(low);
+    var p5 = 0;
+    var viejo = 0;
+    quitarEnvoltorioMod(paths).forEach(function (raw) {
+      var low = raw.toLowerCase().replace(/^(_merge|_append|_prepend|_replace)\//, "");
+      if (/^(gameplay|ui)\//.test(low)) p5++;
+      else if (/^(data|songs|shared)\//.test(low)) viejo++;
     });
-    return preview ? "Preview 5" : "v0.8.7";
+    return p5 > viejo ? "Preview 5" : "v0.8.7";
   }
 
 
@@ -434,10 +469,167 @@
     return Promise.resolve({ nombre: "Mod", archivos: leerListaArchivos(files || []) });
   }
 
+  /* ---------- Móvil: rutas de carpeta y alternativa por archivos/.zip ---------- */
+  function esMovilImportacion() {
+    var ua = navigator.userAgent || "";
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
+      (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  }
+
+  function movilPermiteCarpetas() {
+    if (window.GCDAndroid && typeof window.GCDAndroid.pickFolder === "function") return true;
+    if (!("webkitdirectory" in document.createElement("input"))) return false;
+    var ua = navigator.userAgent || "";
+    if (!/Android/i.test(ua)) return false;
+    var ff = ua.match(/Firefox\/(\d+)/i);
+    if (ff) return Number(ff[1]) >= 142;
+    var ch = ua.match(/Chrome\/(\d+)/i);
+    return !!ch && Number(ch[1]) >= 132;
+  }
+
+  function normalizarRutaAndroid(path) {
+    var p = String(path || "").replace(/\\/g, "/");
+    function dec(v) { try { return decodeURIComponent(v); } catch (e) { return v; } }
+    if (/\/document\//i.test(p) && /%3a|%2f/i.test(p)) {
+      var partes = p.split(/\/document\//i);
+      var raiz = dec(partes[0].split("/").pop()).split(":");
+      var raizPath = raiz.length > 1 ? raiz.slice(1).join(":") : raiz[0];
+      var archivo = dec(partes[partes.length - 1]);
+      var ci = archivo.indexOf(":");
+      if (ci >= 0) archivo = archivo.slice(ci + 1);
+      var nombreRaiz = raizPath.replace(/\/+$/, "").split("/").pop();
+      if (raizPath && archivo.indexOf(raizPath.replace(/\/+$/, "") + "/") === 0)
+        return norm(nombreRaiz + "/" + archivo.slice(raizPath.replace(/\/+$/, "").length + 1));
+      return norm(archivo);
+    }
+    if (/^\/?(storage\/emulated\/\d+|storage\/[A-Z0-9-]+|sdcard)\//i.test(p)) {
+      var segs = p.replace(/^\/+/, "").split("/");
+      for (var i = 1; i < segs.length; i++) {
+        if (/^(data|gameplay|_merge|_append|_prepend|_replace)$/i.test(segs[i])) {
+          return segs.slice(Math.max(0, i - 1), segs.length).join("/");
+        }
+      }
+    }
+    return norm(p);
+  }
+
+  function sonArchivosPlanos(paths) {
+    return !!paths && paths.length > 0 &&
+      paths.every(function (p) { return norm(p).indexOf("/") < 0; }) &&
+      paths.some(function (p) { return /\.json$/i.test(p); });
+  }
+
+  function necesitaRepararRutas(paths) {
+    return esMovilImportacion() && !!paths && (sonArchivosPlanos(paths) ||
+      paths.some(function (p) { return normalizarRutaAndroid(p) !== norm(p); }));
+  }
+
+  async function reconstruirRutasMovil(archivos) {
+    var paths = archivos.map(function (a) { return normalizarRutaAndroid(a.path); });
+    if (!sonArchivosPlanos(paths)) {
+      return archivos.map(function (a, i) { return { path: paths[i], blob: a.blob }; });
+    }
+    var destinos = paths.slice();
+    var canciones = [];
+    function agregar(id) {
+      if (canciones.indexOf(id) < 0) canciones.push(id);
+      return id;
+    }
+    var generica = "";
+    var jsons = [];
+    for (var i = 0; i < paths.length; i++) {
+      jsons[i] = null;
+      if (!/\.json$/i.test(paths[i])) continue;
+      try { jsons[i] = JSON.parse((await blobTexto(archivos[i].blob)).replace(/^\uFEFF/, "")); } catch (e) {}
+    }
+    for (var g = 0; g < jsons.length; g++) {
+      if (/^(chart|song-chart|metadata|song-metadata)\.json$/i.test(paths[g]) && jsons[g]) {
+        var gj = jsons[g];
+        var gn = gj.songName || (gj.song && typeof gj.song === "object" && gj.song.song) || (typeof gj.song === "string" ? gj.song : "");
+        if (gn) { generica = String(gn).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); break; }
+      }
+    }
+    for (var n = 0; n < paths.length; n++) {
+      var nombre = paths[n], low = nombre.toLowerCase(), j = jsons[n];
+      if (j && typeof j === "object") {
+        var sm = nombre.match(/^(.+)-(chart|metadata)(?:-([a-z0-9_-]+))?\.json$/i);
+        if (sm && (chartValido(j) || metadataValida(j) || Array.isArray(j))) {
+          var sid = sm[1];
+          destinos[n] = "data/songs/" + agregar(sid) + "/" + nombre;
+        } else if (/^(chart|song-chart|metadata|song-metadata)\.json$/i.test(nombre) && (chartValido(j) || metadataValida(j))) {
+          sid = agregar(generica || "chart");
+          destinos[n] = "data/songs/" + sid + "/" + nombre;
+        } else if (Array.isArray(j.props) || (j.characters && typeof j.characters === "object" && !Array.isArray(j.characters))) {
+          destinos[n] = "data/stages/" + nombre;
+        } else if (j.assetPath && Array.isArray(j.animations)) {
+          destinos[n] = "data/characters/" + nombre;
+        } else if (chartValido(j)) {
+          sid = agregar(nombre.replace(/\.json$/i, "").replace(/-(easy|normal|hard|erect|nightmare)$/i, ""));
+          destinos[n] = "songs/" + sid + "/" + nombre;
+        }
+      }
+    }
+    var soloUna = canciones.length === 1 ? canciones[0] : "";
+    for (var a = 0; a < paths.length; a++) {
+      if (destinos[a] !== paths[a]) continue;
+      var f = paths[a], fl = f.toLowerCase();
+      if (/\.(ogg|mp3|wav|m4a|opus)$/i.test(f)) {
+        var audioId = "";
+        canciones.some(function (id) {
+          var prefix = id.toLowerCase();
+          if (fl.indexOf(prefix + "-") === 0 && /^(inst|voices)/i.test(f.slice(id.length + 1))) { audioId = id; return true; }
+          return false;
+        });
+        var audioNombre = f;
+        if (audioId) audioNombre = f.slice(audioId.length + 1);
+        else if (soloUna && /^(inst|voices)(?:[-_.]|$)/i.test(f)) audioId = soloUna;
+        if (audioId) destinos[a] = "songs/" + audioId + "/" + audioNombre;
+      } else if (/\.(png|jpg|jpeg|webp|astc|xml|txt)$/i.test(f) && !/^(readme|leeme|license)/i.test(f)) {
+        destinos[a] = "images/" + f;
+      } else if (/\.(frag|vert|glsl|fs|vs)$/i.test(f)) {
+        destinos[a] = "shaders/" + f;
+      } else if (/\.(hxc|hx|hscript)$/i.test(f)) {
+        destinos[a] = "data/events/" + f;
+      }
+    }
+    return archivos.map(function (item, k) { return { path: destinos[k], blob: item.blob }; });
+  }
+
+  async function repararModMovil(mod) {
+    if (!mod || !necesitaRepararRutas(mod.paths)) return mod;
+    var originales = [];
+    for (var i = 0; i < mod.paths.length; i++) {
+      var b = await leerArchivo(mod.id, mod.paths[i]);
+      if (!b) return mod;
+      originales.push({ path: mod.paths[i], blob: b });
+    }
+    var nuevos = await reconstruirRutasMovil(originales);
+    var paths = nuevos.map(function (a) { return a.path; });
+    var idx = indexar(paths);
+    var actualizado = Object.assign({}, mod, {
+      paths: paths, archivos: paths.length, canciones: idx.canciones,
+      stages: idx.stages, personajes: idx.personajes, version: detectarVersionMod(paths)
+    });
+    var db = await abrirDB();
+    var tx = db.transaction(["mods", "files"], "readwrite");
+    var fin = txDone(tx);
+    var st = tx.objectStore("files");
+    nuevos.forEach(function (a) { st.put(a.blob, mod.id + "/" + a.path); });
+    var nuevosPaths = new Set(paths);
+    originales.forEach(function (a) {
+      if (!nuevosPaths.has(a.path)) st.delete(mod.id + "/" + a.path);
+    });
+    tx.objectStore("mods").put(actualizado);
+    await fin;
+    delete hxcAnalizadosMod[mod.id];
+    return actualizado;
+  }
+
   /* ---------- UI ---------- */
   var vista = null;
   var inputZip = null;
   var inputDir = null;
+  var inputDirMovil = null;
 
   function asegurarVista() {
     if (vista) return vista;
@@ -458,29 +650,65 @@
     inputDir.setAttribute("webkitdirectory", "");
     inputDir.setAttribute("directory", "");
     inputDir.hidden = true;
+    if (esMovilImportacion()) {
+      inputZip.accept = "";
+      inputDirMovil = document.createElement("input");
+      inputDirMovil.type = "file";
+      inputDirMovil.multiple = true;
+      inputDirMovil.hidden = true;
+      document.body.appendChild(inputDirMovil);
+      inputDirMovil.addEventListener("change", function () { recibirCarpeta(inputDirMovil); });
+    }
     document.body.appendChild(inputZip);
     document.body.appendChild(inputDir);
+
+    function recibirCarpeta(input) {
+      var lista = Array.prototype.slice.call(input.files || []);
+      input.value = "";
+      if (!lista.length) return;
+      if (esMovilImportacion() && lista.length === 1 &&
+          (/\.zip$/i.test(lista[0].name) || /^(application\/(zip|x-zip-compressed|x-zip))$/i.test(lista[0].type || ""))) {
+        importarZip(lista[0], lista[0].name.replace(/\.zip$/i, ""));
+        return;
+      }
+      var archivos = leerListaArchivos(lista);
+      var nombre = "Mod";
+      var rel = lista[0].webkitRelativePath || "";
+      if (esMovilImportacion()) {
+        archivos = lista.map(function (f) { return { path: normalizarRutaAndroid(f.webkitRelativePath || f.name), blob: f }; });
+        rel = archivos[0].path;
+      }
+      if (rel.indexOf("/") > 0) nombre = rel.split("/")[0];
+      else if (esMovilImportacion()) {
+        var cancion = lista.map(function (f) { return f.name.match(/^(.+)-(chart|metadata)(?:-[a-z0-9_-]+)?\.json$/i); }).find(Boolean);
+        if (cancion) nombre = cancion[1];
+      }
+      importarArchivos(archivos, nombre);
+    }
 
     inputZip.addEventListener("change", function () {
       var f = inputZip.files && inputZip.files[0];
       inputZip.value = "";
       if (f) importarZip(f, f.name.replace(/\.zip$/i, ""));
     });
-    inputDir.addEventListener("change", function () {
-      var lista = inputDir.files;
-      if (!lista || !lista.length) return;
-      var archivos = leerListaArchivos(lista);
-      var nombre = "Mod";
-      var rel = lista[0].webkitRelativePath || "";
-      if (rel.indexOf("/") > 0) nombre = rel.split("/")[0];
-      inputDir.value = "";
-      importarArchivos(archivos, nombre);
-    });
+    inputDir.addEventListener("change", function () { recibirCarpeta(inputDir); });
     return vista;
+  }
+
+  function limpiarNuevoProyecto() {
+    if (vista && vista.classList.contains("gcd-yp")) {
+      if (window.MenuReworkGCD && window.MenuReworkGCD.desmontarFondoTusProyectos) window.MenuReworkGCD.desmontarFondoTusProyectos();
+      vista.classList.remove("gcd-yp");
+    }
+    if (!vista || !vista.classList.contains("gcd-np")) return;
+    if (window.MenuReworkGCD && window.MenuReworkGCD.desmontarNuevoProyecto) window.MenuReworkGCD.desmontarNuevoProyecto();
+    vista.classList.remove("gcd-np");
+    vista.removeAttribute("aria-label");
   }
 
   function mostrarVista(html) {
     var el = asegurarVista();
+    limpiarNuevoProyecto();
     el.innerHTML = html;
     el.hidden = false;
     document.body.classList.add("gcd-rw-vista-abierta");
@@ -488,6 +716,7 @@
 
   function cerrarVista() {
     if (!vista) return;
+    limpiarNuevoProyecto();
     vista.hidden = true;
     vista.innerHTML = "";
     document.body.classList.remove("gcd-rw-vista-abierta");
@@ -519,18 +748,26 @@
   }
 
   function abrirNuevo() {
+    var lang = typeof window.gcdIdioma === "function" ? window.gcdIdioma() : "es";
+    var t = lang === "en" ? ["Choose .zip", "Choose folder"] :
+      lang === "pt-BR" ? ["Escolher .zip", "Escolher pasta"] : ["Elegir .zip", "Elegir carpeta"];
     mostrarVista(
-      cabecera("New Project") +
-      '<div class="gcd-rw-drop" id="gcd-rw-drop" tabindex="0" role="button">' +
-        '<div class="gcd-rw-drop-plus">+</div>' +
-        '<div class="gcd-rw-drop-txt">Inserta tu .zip o carpeta de mod</div>' +
-        '<div class="gcd-rw-drop-acc">' +
-          '<button type="button" data-rw="zip">Elegir .zip</button>' +
-          '<button type="button" data-rw="carpeta">Elegir carpeta</button>' +
+      '<div class="gcd-np-panel" id="gcd-rw-drop">' +
+        '<div class="gcd-rw-drop-acc gcd-np-acc" hidden>' +
+          '<button type="button" data-rw="zip">' + t[0] + '</button>' +
+          '<button type="button" data-rw="carpeta">' + t[1] + '</button>' +
         '</div>' +
       '</div>'
     );
     var drop = document.getElementById("gcd-rw-drop");
+    vista.classList.add("gcd-np");
+    vista.setAttribute("aria-label", "New Project");
+    var choices = drop.querySelector(".gcd-np-acc");
+    var mostrarMas = function (si) {
+      choices.hidden = si;
+      var mas = drop.querySelector(".gcd-np-mas");
+      if (mas) mas.classList.toggle("gcd-np-oculto", !si);
+    };
     drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("sobre"); });
     drop.addEventListener("dragleave", function () { drop.classList.remove("sobre"); });
     drop.addEventListener("drop", function (e) {
@@ -545,12 +782,23 @@
     });
     vista.onclick = function (e) {
       var b = e.target.closest("[data-rw]");
-      if (!b) return;
+      if (!b) {
+        if (!choices.hidden && drop.contains(e.target)) mostrarMas(true);
+        return;
+      }
       var a = b.getAttribute("data-rw");
-      if (a === "menu") cerrarVista();
       if (a === "zip") inputZip.click();
-      if (a === "carpeta") inputDir.click();
+      if (a === "carpeta") {
+        if (inputDirMovil && !movilPermiteCarpetas()) inputDirMovil.click();
+        else inputDir.click();
+      }
     };
+    if (window.MenuReworkGCD && window.MenuReworkGCD.montarNuevoProyecto) {
+      window.MenuReworkGCD.montarNuevoProyecto(vista, drop, {
+        volver: cerrarVista,
+        agregar: function () { mostrarMas(false); }
+      });
+    }
   }
 
   function pantallaCarga(texto, pct) {
@@ -588,7 +836,16 @@
 
   function importarArchivos(archivos, nombre) {
     pantallaCarga("Leyendo carpeta…", 0.08);
-    return guardarImportacion(archivos, nombre || "Mod").catch(function (err) {
+    var preparacion = Promise.resolve(archivos);
+    if (esMovilImportacion()) {
+      preparacion = (async function () {
+        var lista = (archivos || []).filter(function (a) { return a && a.path && a.blob; });
+        return await reconstruirRutasMovil(lista);
+      })();
+    }
+    return preparacion.then(function (lista) {
+      return guardarImportacion(lista, nombre || "Mod");
+    }).catch(function (err) {
       alert("No se pudo guardar el mod: " + (err && err.message ? err.message : err));
       abrirNuevo();
     });
@@ -639,7 +896,7 @@
           var nCanc = (m.canciones && m.canciones.length) || 0;
           return '<article class="gcd-rw-mod" data-id="' + m.id + '">' +
             '<div class="gcd-rw-mod-info">' +
-              '<strong>' + escapar(m.nombre || "Mod") + ' · ' + escapar(m.version || detectarVersionMod(m.paths || [])) + '</strong>' +
+              '<strong>' + escapar(m.nombre || "Mod") + ' · ' + escapar(detectarVersionMod(m.paths || [])) + '</strong>' +
               '<span>' + nCanc + ' canción' + (nCanc === 1 ? "" : "es") + ' · ' + (m.archivos || 0) + ' archivos · ' + escapar(fechaTxt(m.fecha)) + '</span>' +
             '</div>' +
             '<div class="gcd-rw-mod-acc">' +
@@ -650,6 +907,8 @@
         }).join("") + '</div>';
       }
       mostrarVista(cabecera("Your Projects") + cuerpo);
+      vista.classList.add("gcd-yp");
+      if (window.MenuReworkGCD && window.MenuReworkGCD.montarFondoTusProyectos) window.MenuReworkGCD.montarFondoTusProyectos(vista);
       vista.onclick = function (e) {
         var b = e.target.closest("[data-rw]");
         if (!b) return;
@@ -754,6 +1013,32 @@
     return false;
   }
 
+
+  function conservarMetadataModGCD(metaJson, songId) {
+    var c = typeof currentChartData !== "undefined" ? currentChartData : null;
+    if (!c) return;
+    if (songId) c.songIdMod = String(songId);
+    var pd = metaJson && metaJson.playData;
+    if (!pd || typeof pd !== "object") return;
+    if (typeof pd.noteStyle === "string" && pd.noteStyle) {
+      c.noteStyle = pd.noteStyle;
+      if (!c.metaExtra || typeof c.metaExtra !== "object") c.metaExtra = {};
+      c.metaExtra.noteStyle = pd.noteStyle;
+    }
+    var ch = pd.characters && typeof pd.characters === "object" ? pd.characters : null;
+    if (ch) {
+      if (typeof ch.player === "string" && ch.player) c.player = ch.player;
+      if (typeof ch.opponent === "string" && ch.opponent) c.opponent = ch.opponent;
+      if (typeof ch.girlfriend === "string") c.girlfriend = ch.girlfriend;
+      if (!c.metaExtra || typeof c.metaExtra !== "object") c.metaExtra = {};
+      if (typeof ch.instrumental === "string") c.metaExtra.instrumental = ch.instrumental;
+      if (Array.isArray(ch.playerVocals)) c.metaExtra.playerVocals = ch.playerVocals.map(String);
+      if (Array.isArray(ch.opponentVocals)) c.metaExtra.opponentVocals = ch.opponentVocals.map(String);
+    }
+    if (typeof pd.stage === "string" && pd.stage) c.stage = pd.stage;
+    if (typeof actualizarMetadataEnInterfaz === "function") actualizarMetadataEnInterfaz();
+  }
+
   async function cargarCancion(mod, cancion) {
     await autoImportarHxcMod(mod);
     var blob = cancion.chart ? await leerArchivo(mod.id, cancion.chart) : null;
@@ -793,7 +1078,12 @@
       }
       if (metaJson.artist) data.author = metaJson.artist;
       if (metaJson.charter) data.charter = metaJson.charter;
-      if (metaJson.playData && metaJson.playData.characters) data.characters = metaJson.playData.characters;
+      if (metaJson.playData && metaJson.playData.characters) {
+        data.characters = metaJson.playData.characters;
+        if (typeof metaJson.playData.characters.player === "string" && metaJson.playData.characters.player) data.player = metaJson.playData.characters.player;
+        if (typeof metaJson.playData.characters.opponent === "string" && metaJson.playData.characters.opponent) data.opponent = metaJson.playData.characters.opponent;
+        if (typeof metaJson.playData.characters.girlfriend === "string") data.girlfriend = metaJson.playData.characters.girlfriend;
+      }
       if (metaJson.playData && metaJson.playData.stage) data.stage = metaJson.playData.stage;
     }
     if (!data.songName) data.songName = cancion.nombre;
@@ -827,6 +1117,8 @@
     }
 
     if (typeof window.abrirChartEnEditor !== "function" || !window.abrirChartEnEditor(data, true)) return false;
+    // rework-36: conservar id de carpeta, noteStyle, personajes (gf vacia) y vocals del metadata original.
+    try { conservarMetadataModGCD(metaJson, songId); } catch (e) { console.warn("[ModsRework] metadata", e); }
 
     var paths = mod.paths || [];
     var audioPuesto = { inst: false, player: false, opponent: false };
@@ -881,12 +1173,38 @@
     return true;
   }
 
+  var abriendoModMovil = false;
   async function abrirMod(id) {
+    if (esMovilImportacion()) {
+      if (abriendoModMovil) return;
+      abriendoModMovil = true;
+      try {
+        var guardado = await leerMod(id);
+        if (guardado) await repararModMovil(guardado);
+      } catch (e) {
+        console.warn("[ModsRework] carpeta móvil", e);
+        alert("No se pudo abrir la carpeta: " + (e && e.message ? e.message : e));
+        abriendoModMovil = false;
+        return;
+      }
+      try { return await cargarModAbierto(id); }
+      catch (e) {
+        console.warn("[ModsRework] abrir móvil", e);
+        alert("No se pudo abrir la carpeta: " + (e && e.message ? e.message : e));
+        return abrirTusProyectos();
+      } finally {
+        abriendoModMovil = false;
+      }
+    }
+    return cargarModAbierto(id);
+  }
+
+  async function cargarModAbierto(id) {
     var mod = await leerMod(id);
     if (!mod) return;
     asignarMod(id);
     window.GCDModActivo = mod;
-    if (vista) { vista.hidden = true; document.body.classList.remove("gcd-rw-vista-abierta"); }
+    if (vista) { limpiarNuevoProyecto(); vista.hidden = true; document.body.classList.remove("gcd-rw-vista-abierta"); }
     await autoImportarHxcMod(mod);
     var idxAbrir = await indiceValidado(mod);
     var cancion = idxAbrir.canciones && idxAbrir.canciones[0];
@@ -895,6 +1213,10 @@
       try { cargada = await cargarCancionCompleta(mod, cancion); } catch (e) { console.warn(e); }
     }
     if (!cargada && typeof inicializarWorkspace === "function") inicializarWorkspace();
+    if (esMovilImportacion() && cargada && editorActual() !== "chart" && typeof inicializarWorkspace === "function") {
+      cerrarEditores("chart");
+      inicializarWorkspace();
+    }
     actualizarBarra();
   }
 
@@ -1034,7 +1356,7 @@
     setTimeout(function () { omitirVolverChart = false; }, 80);
     var ws = document.getElementById("editor-workspace");
     if (ws) ws.classList.remove("active");
-    if (vista) { vista.hidden = true; document.body.classList.remove("gcd-rw-vista-abierta"); }
+    if (vista) { limpiarNuevoProyecto(); vista.hidden = true; document.body.classList.remove("gcd-rw-vista-abierta"); }
     mostrarMenuNuevo();
     actualizarBarra();
   }
@@ -2125,7 +2447,7 @@
       var panel = document.getElementById("gcd-rw-selmod");
       if (!panel) return;
       panel.querySelector(".gcd-rw-panel-box").innerHTML =
-        '<div class="gcd-rw-vista-head"><h2>Seleccionar modificación · ' + escapar(mod.version || detectarVersionMod(mod.paths || [])) + '</h2><button type="button" data-s="cerrar">Cerrar</button></div>' +
+        '<div class="gcd-rw-vista-head"><h2>Seleccionar modificación · ' + escapar(detectarVersionMod(mod.paths || [])) + '</h2><button type="button" data-s="cerrar">Cerrar</button></div>' +
         '<div class="gcd-rw-sel-lista">' +
           botonNombre("Chart Editor", 'data-s="paso" data-sec="chart"') +
           botonNombre("Stage Editor", 'data-s="paso" data-sec="stage"') +
@@ -2416,6 +2738,13 @@
         if ((esNkRuta || esNkClase) && typeof window.nkImportarHxcDesdeMod === "function") {
           window.nkImportarHxcDesdeMod(txt, nombreBase(rutas[i]));
         }
+        // rework-36: eventos definidos (SongEvent) o manejados (eventKind == '...') en cualquier .hxc del mod.
+        if (typeof window.ieImportarHxcDesdeMod === "function") {
+          try { window.ieImportarHxcDesdeMod(txt, nombreBase(rutas[i])); } catch (e) {}
+        }
+        if (/\bkind\b/.test(txt) && typeof window.nkImportarKindsManejadosDesdeMod === "function") {
+          try { window.nkImportarKindsManejadosDesdeMod(txt, nombreBase(rutas[i])); } catch (e) {}
+        }
       } catch (e) {}
     }
     var resumen = null;
@@ -2428,7 +2757,7 @@
 
   function esModPreview5(mod) {
     var paths = (mod && mod.paths) || [];
-    return paths.some(function (p) { return /(^|\/)gameplay\//i.test(p) || /(^|\/)ui\//i.test(p); });
+    return detectarVersionMod(paths) === "Preview 5";
   }
 
   async function descargarGithubAssetRama(branch, path) {
@@ -2954,7 +3283,7 @@
       return;
     }
     var paths = mod.paths || [];
-    if (meta) meta.textContent = (mod.nombre || "Mod") + " · " + (mod.version || detectarVersionMod(paths));
+    if (meta) meta.textContent = (mod.nombre || "Mod") + " · " + detectarVersionMod(paths);
     if (tree) tree.innerHTML = paths.length ? gcdHtmlArbol(gcdArbolDePaths(paths), 0) : '<p class="gcd-vc-vacio">El mod no tiene archivos.</p>';
     if (tree) tree.addEventListener("click", function (e) {
       var b = e.target.closest("[data-path]");
@@ -3030,6 +3359,15 @@
         nombre: mod.nombre || mod.id,
         isPreview5: esModPreview5(mod),
         paths: Array.from(originales.keys()),
+        rutaLocal: mod.rutaLocal || "",
+        leerVarios: function (paths) {
+          return abrirDB().then(function (db) {
+            var st = db.transaction("files", "readonly").objectStore("files");
+            return Promise.all(paths.map(function (path) {
+              return reqDone(st.get(mod.id + "/" + (originales.has(path) ? originales.get(path) : path)));
+            }));
+          });
+        },
         leer: function (path) {
           return leerArchivo(mod.id, originales.has(path) ? originales.get(path) : path);
         }

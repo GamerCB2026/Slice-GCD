@@ -107,7 +107,7 @@ function clonLimpiarChartParaLS(chart) {
 		speed: chart.speed || 1,
 		player: chart.player || "bf",
 		opponent: chart.opponent || "dad",
-		girlfriend: chart.girlfriend || "gf",
+		girlfriend: typeof chart.girlfriend === "string" ? chart.girlfriend : "gf",
 		album: chart.album || "volume1",
 		difficulty: chart.difficulty || 3,
 		ratings: chart.ratings && typeof chart.ratings === "object" ? JSON.parse(JSON.stringify(chart.ratings)) : {},

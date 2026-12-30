@@ -342,6 +342,44 @@ function alternarMinimizarMetadata() {
     if (boton) boton.className = ventana.classList.contains("minimized") ? "fa-solid fa-square-plus" : "fa-solid fa-minus";
 }
 
+
+// rework-36: noteStyle (flechas) de playData. Predeterminado funkin.
+function vocalsOriginalesGCD(datos, clave) {
+    const m = datos && datos.metaExtra;
+    return m && Array.isArray(m[clave]) ? m[clave].slice() : null;
+}
+function noteStyleActualGCD(datos) {
+    if (!datos) return "";
+    if (typeof datos.noteStyle === "string" && datos.noteStyle) return datos.noteStyle;
+    if (datos.metaExtra && typeof datos.metaExtra.noteStyle === "string" && datos.metaExtra.noteStyle) return datos.metaExtra.noteStyle;
+    return "";
+}
+function guardarNoteStyleGCD(datos, valor) {
+    if (!datos) return;
+    const v = String(valor || "").trim() || "funkin";
+    datos.noteStyle = v;
+    if (!datos.metaExtra || typeof datos.metaExtra !== "object") datos.metaExtra = {};
+    datos.metaExtra.noteStyle = v;
+}
+async function refrescarOpcionesNoteStyleGCD() {
+    const sel = document.getElementById("metadata-notestyle");
+    if (!sel) return;
+    const ids = ["funkin", "pixel"];
+    try {
+        if (window.ModsReworkGCD && typeof window.ModsReworkGCD.obtenerContextoModActivo === "function") {
+            const ctx = await window.ModsReworkGCD.obtenerContextoModActivo();
+            ((ctx && ctx.archivos) || []).forEach((a) => {
+                const m = String(a.path || "").replace(/\\/g, "/").match(/(?:^|\/)(?:data|gameplay)\/notestyles\/([^/]+)\.json$/i);
+                if (m && !ids.includes(m[1])) ids.push(m[1]);
+            });
+        }
+    } catch (e) {}
+    const actual = (typeof currentChartData !== "undefined" && currentChartData && noteStyleActualGCD(currentChartData)) || "funkin";
+    if (!ids.includes(actual)) ids.push(actual);
+    sel.innerHTML = ids.map((id) => '<option value="' + id.replace(/"/g, "&quot;") + '">' + id.replace(/</g, "&lt;") + "</option>").join("");
+    sel.value = actual;
+}
+
 function actualizarMetadataEnInterfaz() {
     if (!currentChartData) return;
     const valores = {
@@ -351,9 +389,10 @@ function actualizarMetadataEnInterfaz() {
         "metadata-bpm": currentChartData.bpm || 160,
         "metadata-album": currentChartData.album || "volume1",
         "metadata-stickers": currentChartData.stickerPack || "",
+        "metadata-notestyle": noteStyleActualGCD(currentChartData),
         "metadata-difficulty": obtenerRatingDificultadGCD(currentChartData, dificultadActiva),
         "metadata-player": currentChartData.player || "bf",
-        "metadata-girlfriend": currentChartData.girlfriend || "gf",
+        "metadata-girlfriend": typeof currentChartData.girlfriend === "string" ? currentChartData.girlfriend : "gf",
         "metadata-opponent": currentChartData.opponent || "dad",
         "metadata-stage": currentChartData.stage || "stage"
     };
@@ -361,6 +400,7 @@ function actualizarMetadataEnInterfaz() {
         const campo = document.getElementById(id);
         if (campo) campo.value = valor;
     });
+    try { refrescarOpcionesNoteStyleGCD(); } catch (e) {}
     const nombreDif = (typeof dificultadActiva === "string" && dificultadActiva) || "normal";
     const etiqueta = document.getElementById("metadata-difficulty-label");
     if (etiqueta) etiqueta.textContent = `Dificultad «${nombreDif}» (1-15)`;
@@ -403,8 +443,10 @@ function actualizarMetadataDesdeInterfaz() {
         currentChartData.ratings[nombreDif] = Math.min(15, Math.max(1, dificultad));
     }
     currentChartData.stickerPack = leerTexto("metadata-stickers");
+    const selFlechas = document.getElementById("metadata-notestyle");
+    if (selFlechas && selFlechas.value) guardarNoteStyleGCD(currentChartData, selFlechas.value);
     currentChartData.player = leerTexto("metadata-player") || "bf";
-    currentChartData.girlfriend = leerTexto("metadata-girlfriend") || "gf";
+    currentChartData.girlfriend = leerTexto("metadata-girlfriend");
     currentChartData.opponent = leerTexto("metadata-opponent") || "dad";
     currentChartData.stage = leerTexto("metadata-stage") || "stage";
     if (typeof actualizarPanelPersonajes === "function") actualizarPanelPersonajes();
@@ -651,7 +693,7 @@ function construirJsonVSliceGCD(datos, opciones = {}) {
     const inputAlbum = datos?.album || "volume1";
     const inputStickers = String(datos?.stickerPack || "").trim();
     const inputPlayer = datos?.player || "bf";
-    const inputGirlfriend = datos?.girlfriend || "gf";
+    const inputGirlfriend = typeof datos?.girlfriend === "string" ? datos.girlfriend : "gf";
     const inputOpponent = datos?.opponent || "dad";
     const inputStage = datos?.stage || "stage";
 
@@ -728,12 +770,12 @@ function construirJsonVSliceGCD(datos, opciones = {}) {
                 "instrumental": opciones.instrumental || "",
                 "altInstrumentals": [],
                 // Siempre el id base (sin "-<variación>"), como en V-Slice oficial.
-                "opponentVocals": [vozBaseGCD(inputOpponent, opciones.variacion)],
-                "playerVocals": [vozBaseGCD(inputPlayer, opciones.variacion)]
+                "opponentVocals": vocalsOriginalesGCD(datos, "opponentVocals") || [vozBaseGCD(inputOpponent, opciones.variacion)],
+                "playerVocals": vocalsOriginalesGCD(datos, "playerVocals") || [vozBaseGCD(inputPlayer, opciones.variacion)]
             },
             "stage": inputStage,
             "album": inputAlbum,
-            "noteStyle": (datos && datos.noteStyle) || (typeof currentChartData !== "undefined" && currentChartData && currentChartData.noteStyle) || "funkin",
+            "noteStyle": noteStyleActualGCD(datos) || (typeof currentChartData !== "undefined" && currentChartData ? noteStyleActualGCD(currentChartData) : "") || "funkin",
             "ratings": ratingsEntries,
             "previewStart": 0,
             "previewEnd": 0

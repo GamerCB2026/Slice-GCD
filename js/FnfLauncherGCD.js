@@ -241,7 +241,7 @@
     return null;
   }
 
-  async function empaquetarAssetsFNF(zip, built, songId, version, fuentes) {
+  async function empaquetarAssetsFNF(zip, built, songId, version, fuentes, completo) {
     var p5 = version === "preview5";
     var salida = new Map();
     var vistos = new Set();
@@ -260,6 +260,13 @@
       if (!path) return;
       var k = path.toLowerCase();
       if (salida.has(k)) return;
+      if (directo === undefined && completo && f && f.src === completo.src) {
+        var originalCompleto = completo.porOriginal.get(f.original);
+        if (originalCompleto && originalCompleto.toLowerCase() === k) {
+          salida.set(k, path);
+          return;
+        }
+      }
       var data = directo !== undefined ? directo : await f.leer();
       if (data == null) return;
       salida.set(k, path);
@@ -307,7 +314,8 @@
         return { physical: "shared/" + (audio ? "sounds" : "images") + "/" + base, ref: "shared:" + base };
       }
       var logico = base.replace(/^gameplay\//i, "");
-      return { physical: "shared/" + (audio ? "sounds" : "images") + "/" + logico, ref: "shared:" + logico };
+      var sinPrefijo = ctx && (ctx.tipo === "stages" || ctx.tipo === "songs" || (ctx.tipo === "characters" && !ctx.esMultiAtlas));
+      return { physical: "shared/" + (audio ? "sounds" : "images") + "/" + logico, ref: sinPrefijo ? logico : "shared:" + logico };
     }
 
     function parseAsset(raw) {
@@ -399,6 +407,11 @@
         var f = found.files[i];
         await emitir(dest.physical + f.path.slice(found.base.length), f);
       }
+      // rework-37: en v0.8.7, Stage.hx y SparrowCharacter.hx fallan si se les inyecta "shared:" o "preload:"
+      // cuando el asset ya vive en el formato v0.8.7; conservar la referencia original sin prefijo.
+      if (!p5 && !/^(gameplay|ui)\//i.test(found.base) && !parseAsset(raw).lib) {
+        return raw;
+      }
       return dest.ref;
     }
 
@@ -448,6 +461,9 @@
       var clave = fuentes.indexOf(f.src) + ":" + f.path.toLowerCase();
       if (scriptsVistos.has(clave)) return;
       scriptsVistos.add(clave);
+      // rework-37: si el script pertenece al mod completo en la misma version, dejarlo intacto en mod_completo.
+      var scriptOrigenP5 = /^(gameplay|ui)\//i.test(separarPoly(f.path).path);
+      if (completo && f.src === completo.src && scriptOrigenP5 === p5) return;
       var code = await textoDe(await f.leer());
       var original = code;
       var re = /(["'])([^"'\r\n]{2,240})\1/g;
@@ -701,6 +717,20 @@
         return;
       }
 
+      // rework-37: si la entidad pertenece al mod completo en la misma version, no reescribir ni sobrescribir
+      // sus JSON/assets/scripts originales en mod_assets; solo resolver dependencias externas si las hay.
+      if (completo && src === completo.src && origenP5 === p5) {
+        if (tipo === "characters" && data && data.variation && typeof data.variation.parent === "string")
+          await incluirEntidad("characters", data.variation.parent);
+        if (tipo === "notestyles" && data && typeof data.fallback === "string" && data.fallback)
+          await incluirEntidad("notestyles", data.fallback);
+        return;
+      }
+
+      if (data && typeof data === "object" && tipo === "characters" && /multianimateatlas/i.test(String(data.renderType || ""))) {
+        ctx.esMultiAtlas = true;
+      }
+
       if (poly.pre) {
         if (data && !Array.isArray(data)) await recorrerDatos(data, ctx, src);
         await emitir(poly.pre + rutaEntidad(tipo, id, p5), encontrado, data ? JSON.stringify(data) : undefined);
@@ -898,7 +928,298 @@
     return salida.size;
   }
 
+  function prepararModCompleto(src) {
+    if (!src) return null;
+    var paths = src.paths.filter(function (p) {
+      return p && p.charAt(p.length - 1) !== "/" && !/(^|\/)__MACOSX\//.test(p);
+    });
+    var raiz = detectarRaiz(paths);
+    var completo = { src: src, raiz: raiz, archivos: new Map(), porOriginal: new Map(), rutaLocal: "" };
+    paths.forEach(function (original) {
+      var p;
+      if (raiz && original.indexOf(raiz) !== 0) {
+        // Los archivos guardados por el editor dentro del mod.
+        if (!/^archivados\//i.test(original)) return;
+        p = original;
+      } else {
+        p = sinAssets(original.slice(raiz.length));
+        var poly = separarPoly(p);
+        if (poly.pre) p = poly.pre + sinAssets(poly.path);
+      }
+      p = limpiarRuta(p);
+      if (!p) return;
+      completo.archivos.set(p.toLowerCase(), { path: p, original: original });
+      completo.porOriginal.set(original, p);
+    });
+    var ctx = src.ctx || {};
+    var ruta = ctx.rutaLocal || ctx.localPath || ctx.rutaAbsoluta || "";
+    if (typeof ruta === "string" && /^(?:[a-z]:[\\/]|\\\\[^\\])/i.test(ruta)) completo.rutaLocal = ruta;
+    return completo;
+  }
+
+  var tablaCRC = null;
+  function crearCalculadorCRC() {
+    var worker = null, workerUrl = null, pendiente = null;
+    var ultimo = Date.now();
+    function desactivar() {
+      if (worker) { try { worker.terminate(); } catch (e) {} }
+      if (workerUrl) { try { URL.revokeObjectURL(workerUrl); } catch (e) {} }
+      worker = null; workerUrl = null;
+    }
+    function fallo(err) {
+      var p = pendiente;
+      pendiente = null;
+      desactivar();
+      if (p) p.reject(err || new Error("Worker CRC no disponible"));
+    }
+    try {
+      if (typeof Worker !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+        // El trabajador lee los Blob directamente y devuelve solo el CRC.
+        var codigo = "var t=new Uint32Array(256);for(var i=0;i<256;i++){var c=i;for(var k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[i]=c>>>0;}" +
+          "self.onmessage=async function(e){try{var lista=e.data,out=[];for(var j=0;j<lista.length;j++){var b=lista[j],c=0xffffffff;" +
+          "for(var o=0;o<b.size;o+=4194304){var a=new Uint8Array(await b.slice(o,o+4194304).arrayBuffer());for(var i=0;i<a.length;i++)c=t[(c^a[i])&255]^(c>>>8);}" +
+          "out.push((c^0xffffffff)>>>0);}self.postMessage({crc:out});}catch(err){self.postMessage({error:String(err)});} };";
+        workerUrl = URL.createObjectURL(new Blob([codigo], { type: "text/javascript" }));
+        worker = new Worker(workerUrl);
+        worker.onmessage = function (e) {
+          if (e.data && e.data.crc) {
+            var p = pendiente; pendiente = null;
+            if (p) p.resolve(e.data.crc);
+          } else fallo(new Error(e.data && e.data.error || "Error CRC"));
+        };
+        worker.onerror = function (e) { if (e && e.preventDefault) e.preventDefault(); fallo(); };
+      }
+    } catch (e) { desactivar(); }
+
+    async function local(blobs) {
+      if (!tablaCRC) {
+        tablaCRC = new Uint32Array(256);
+        for (var i = 0; i < 256; i++) {
+          var c = i;
+          for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+          tablaCRC[i] = c >>> 0;
+        }
+      }
+      var out = [];
+      for (var j = 0; j < blobs.length; j++) {
+        var b = blobs[j], crc = 0xffffffff;
+        for (var o = 0; o < b.size; o += 1048576) {
+          var a = new Uint8Array(await b.slice(o, o + 1048576).arrayBuffer());
+          for (var n = 0; n < a.length; n++) {
+            crc = tablaCRC[(crc ^ a[n]) & 255] ^ (crc >>> 8);
+            if ((n & 262143) === 262143 && Date.now() - ultimo > 12) {
+              await new Promise(function (r) { setTimeout(r, 0); });
+              ultimo = Date.now();
+            }
+          }
+        }
+        out.push((crc ^ 0xffffffff) >>> 0);
+        if (Date.now() - ultimo > 12) {
+          await new Promise(function (r) { setTimeout(r, 0); });
+          ultimo = Date.now();
+        }
+      }
+      return out;
+    }
+    return {
+      calcular: async function (blobs) {
+        if (worker) {
+          try {
+            return await new Promise(function (resolve, reject) {
+              var timer = setTimeout(function () { fallo(new Error("Tiempo de espera CRC")); }, 120000);
+              pendiente = {
+                resolve: function (v) { clearTimeout(timer); resolve(v); },
+                reject: function (e) { clearTimeout(timer); reject(e); }
+              };
+              worker.postMessage(blobs);
+            });
+          } catch (e) { fallo(e); }
+        }
+        return local(blobs);
+      },
+      cerrar: desactivar
+    };
+  }
+
+  function blobZip(v) {
+    return Promise.resolve(contenidoDe(v)).then(function (d) {
+      if (d == null) throw new Error("Falta un archivo del mod.");
+      if (typeof Blob !== "undefined" && d instanceof Blob) return d;
+      if (typeof d === "string" || d instanceof ArrayBuffer || ArrayBuffer.isView(d)) return new Blob([d]);
+      if (typeof d.size === "number" && typeof d.slice === "function") return d.slice(0, d.size);
+      return new Blob([JSON.stringify(d)]);
+    });
+  }
+
+  // ZIP STORE: los Blob se mantienen como referencias; solo se leen por partes para calcular CRC.
+  async function generarZipCompleto(zip, completo) {
+    var partes = [], centrales = [];
+    var offset = 0, centralSize = 0, count = 0;
+    var encoder = new TextEncoder();
+    var crc = crearCalculadorCRC();
+    var ahora = new Date();
+    var hora = (ahora.getHours() << 11) | (ahora.getMinutes() << 5) | (ahora.getSeconds() >> 1);
+    var fecha = ((Math.max(1980, ahora.getFullYear()) - 1980) << 9) | ((ahora.getMonth() + 1) << 5) | ahora.getDate();
+
+    async function agregarLote(lote) {
+      if (!lote.length) return;
+      var sums = await crc.calcular(lote.map(function (x) { return x.blob; }));
+      for (var i = 0; i < lote.length; i++) {
+        var item = lote[i], b = item.blob;
+        var nombre = encoder.encode(item.path);
+        if (count >= 65534 || b.size >= 0xffffffff || offset + 30 + nombre.length + b.size >= 0xffffffff) {
+          throw new Error("El mod supera el tamano maximo del paquete ZIP.");
+        }
+        var local = new Uint8Array(30 + nombre.length);
+        var l = new DataView(local.buffer);
+        l.setUint32(0, 0x04034b50, true);
+        l.setUint16(4, 20, true);
+        l.setUint16(6, 0x0800, true);
+        l.setUint16(10, hora, true);
+        l.setUint16(12, fecha, true);
+        l.setUint32(14, sums[i], true);
+        l.setUint32(18, b.size, true);
+        l.setUint32(22, b.size, true);
+        l.setUint16(26, nombre.length, true);
+        local.set(nombre, 30);
+
+        var central = new Uint8Array(46 + nombre.length);
+        var c = new DataView(central.buffer);
+        c.setUint32(0, 0x02014b50, true);
+        c.setUint16(4, 20, true);
+        c.setUint16(6, 20, true);
+        c.setUint16(8, 0x0800, true);
+        c.setUint16(12, hora, true);
+        c.setUint16(14, fecha, true);
+        c.setUint32(16, sums[i], true);
+        c.setUint32(20, b.size, true);
+        c.setUint32(24, b.size, true);
+        c.setUint16(28, nombre.length, true);
+        c.setUint32(42, offset, true);
+        central.set(nombre, 46);
+
+        partes.push(local, b);
+        centrales.push(central);
+        offset += local.length + b.size;
+        centralSize += central.length;
+        count++;
+        if (partes.length >= 128) {
+          var bloque = new Blob(partes);
+          partes = [bloque];
+        }
+      }
+    }
+
+    try {
+      if (completo && !completo.rutaLocal) {
+        var lista = Array.from(completo.archivos.values());
+        var ctx = completo.src.ctx;
+        var blobsLocales = null;
+        if (!ctx.leerVarios && !ctx.leer) {
+          blobsLocales = new Map();
+          (ctx.archivos || []).forEach(function (f) { if (f && f.path) blobsLocales.set(normalizarRutaRel(f.path), f.blob); });
+        }
+        for (var i = 0; i < lista.length; i += 24) {
+          var lote = [];
+          var grupo = lista.slice(i, i + 24);
+          var contenidos;
+          if (ctx.leerVarios) contenidos = await ctx.leerVarios(grupo.map(function (f) { return f.original; }));
+          else {
+            contenidos = [];
+            for (var g = 0; g < grupo.length; g++) {
+              contenidos.push(ctx.leer ? await ctx.leer(grupo[g].original) : blobsLocales.get(grupo[g].original));
+            }
+          }
+          for (var h = 0; h < grupo.length; h++) {
+            var bl;
+            try { bl = await blobZip(contenidos[h]); }
+            catch (e) { throw new Error("No se pudo leer el archivo del mod: " + grupo[h].original); }
+            lote.push({ path: "mod_completo/" + grupo[h].path, blob: bl });
+          }
+          await agregarLote(lote);
+        }
+      }
+
+      var extras = Object.keys(zip.files).filter(function (n) { return !zip.files[n].dir; });
+      for (var e = 0; e < extras.length; e += 16) {
+        var otros = [];
+        for (var k = e; k < Math.min(extras.length, e + 16); k++) {
+          var entrada = zip.files[extras[k]];
+          otros.push({ path: entrada.name, blob: await entrada.async("blob") });
+        }
+        await agregarLote(otros);
+      }
+
+      var fin = new Uint8Array(22);
+      var v = new DataView(fin.buffer);
+      v.setUint32(0, 0x06054b50, true);
+      v.setUint16(8, count, true);
+      v.setUint16(10, count, true);
+      v.setUint32(12, centralSize, true);
+      v.setUint32(16, offset, true);
+      return new Blob([new Blob(partes), new Blob(centrales), fin], { type: "application/zip" });
+    } finally {
+      crc.cerrar();
+    }
+  }
+
+
+  function claveIdSong(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+
+  async function idSongEnModGCD(songId, built) {
+    if (!window.ModsReworkGCD || typeof window.ModsReworkGCD.obtenerContextoPruebaFNF !== "function") return "";
+    const ctxs = await window.ModsReworkGCD.obtenerContextoPruebaFNF();
+    const mods = [ctxs && ctxs.activo].concat((ctxs && ctxs.otros) || []).filter(Boolean);
+    const guardado = typeof currentChartData !== "undefined" && currentChartData && currentChartData.songIdMod ? String(currentChartData.songIdMod) : "";
+    const clave = claveIdSong(songId);
+    const nombre = typeof currentChartData !== "undefined" && currentChartData ? claveIdSong(currentChartData.songName) : "";
+    for (const mod of mods) {
+      const paths = (mod.paths || (mod.archivos || []).map(function (a) { return a.path; }) || []).map(function (p) { return String(p).replace(/\\/g, "/"); });
+      const ids = [];
+      paths.forEach(function (p) {
+        const m = p.match(/(?:^|\/)(?:data\/songs|gameplay\/songs|songs)\/([^/]+)\/[^/]+-(?:chart|metadata)(?:-[^/]*)?\.json$/i);
+        if (m && ids.indexOf(m[1]) < 0) ids.push(m[1]);
+      });
+      if (!ids.length) continue;
+      if (guardado && ids.indexOf(guardado) >= 0) return guardado;
+      if (ids.indexOf(songId) >= 0) return songId;
+      const igual = ids.filter(function (id) { return claveIdSong(id) === clave || (nombre && claveIdSong(id) === nombre); });
+      if (igual.length === 1) return igual[0];
+      // Comparar por songName del metadata de cada song del mod.
+      const songName = typeof currentChartData !== "undefined" && currentChartData ? String(currentChartData.songName || "").trim().toLowerCase() : "";
+      if (songName && mod.leer) {
+        for (const id of ids) {
+          const p = paths.find(function (q) { return new RegExp("(^|/)(data/songs|gameplay/songs)/" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "/" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "-metadata\.json$", "i").test(q); });
+          if (!p) continue;
+          try {
+            const j = JSON.parse(await mod.leer(p));
+            if (j && String(j.songName || "").trim().toLowerCase() === songName) return id;
+          } catch (e) {}
+        }
+      }
+    }
+    return "";
+  }
+
+  function esMovilPlayTest() {
+    var ua = navigator.userAgent || "";
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
+      (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  }
+
+  function ocultarPlayTestMovil() {
+    if (!esMovilPlayTest()) return;
+    var item = document.getElementById("menu-item-fnfgcd");
+    if (item) {
+      item.hidden = true;
+      item.style.setProperty("display", "none", "important");
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ocultarPlayTestMovil);
+  else ocultarPlayTestMovil();
+
   async function probarEnFNF() {
+    if (esMovilPlayTest()) return;
     if (enCurso) return;
     if (window.GCDAudio && typeof GCDAudio.pausarPorExterno === "function") GCDAudio.pausarPorExterno();
     var vista = document.getElementById("menu-vista-wrapper");
@@ -921,6 +1242,20 @@
 
       var built = construirContenidoFNFCGCD();
       var songId = built.songNameId || "song";
+      // rework-36: usar el id real de la carpeta de la song en el mod (p. ej. "swings-hell-tequilla"
+      // aunque el nombre "Swing's Hell Tequilla" daria "swing-s-hell-tequilla"), para que su script .hxc se aplique.
+      try {
+        var idMod = await idSongEnModGCD(songId, built);
+        if (idMod && idMod !== songId) {
+          var anterior = songId;
+          songId = idMod;
+          built.archivos = built.archivos.map(function (par) {
+            var n = String(par[0]);
+            return n.indexOf(anterior + "-") === 0 ? [songId + n.slice(anterior.length), par[1]] : par;
+          });
+          if (built.songNameId) built.songNameId = songId;
+        }
+      } catch (e) { console.warn("[FnfLauncherGCD] id de song del mod", e); }
       var diff = (typeof dificultadActiva === "string" && dificultadActiva) ? dificultadActiva : "normal";
       var variation = (typeof variacionActivaGCD === "function" && variacionActivaGCD()) ? variacionActivaGCD() : "default";
       var instId = "";
@@ -975,8 +1310,10 @@
         zip.file("song/" + par[0], par[1]);
       });
 
-      // Solo los recursos que usa el chart, en las rutas de la versión de FNF elegida.
-      await empaquetarAssetsFNF(zip, built, songId, version, fuentes);
+      var fuenteCompleta = modCtx ? (fuentes.filter(function (f) { return f.ctx === modCtx; })[0] || null) : null;
+      var completo = prepararModCompleto(fuenteCompleta);
+      // Conservar adaptaciones, cambios del editor y recursos de otros mods necesarios.
+      await empaquetarAssetsFNF(zip, built, songId, version, fuentes, completo);
 
       var ts = Date.now();
       var fileName = "slicegcd-test-" + ts + ".zip";
@@ -989,10 +1326,18 @@
         timestamp: ts,
         packageId: "slicegcd-test-" + ts
       };
+      if (completo) {
+        launchMeta.modCompleto = {
+          rutaLocal: completo.rutaLocal,
+          raiz: completo.rutaLocal ? completo.raiz : "",
+          nombre: modCtx.nombre || modCtx.id || ""
+        };
+      }
       zip.file("slicegcd-launch.json", JSON.stringify(launchMeta, null, 2));
 
       // STORE evita comprimir OGG/PNG de nuevo: generacion instantanea y sin lag
-      var blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
+      var blob = completo ? await generarZipCompleto(zip, completo)
+        : await zip.generateAsync({ type: "blob", compression: "STORE" });
       if (typeof descargarBlobGCD === "function") {
         descargarBlobGCD(blob, fileName);
       } else {

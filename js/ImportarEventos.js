@@ -1473,3 +1473,172 @@ function avisarEventosNoReconocidosGCD() {
     document.body.appendChild(ov);
     return ids.length;
 }
+
+// rework-36: eventos definidos o manejados en cualquier .hxc del mod (tambien scripts de song/module).
+function ieSinComentariosHxc(texto) {
+    return String(texto || "").replace(/^\uFEFF/, "").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'])\/\/[^\n]*/g, "$1 ");
+}
+
+function ieBloqueDesde(texto, desde) {
+    const abre = texto.indexOf("{", desde);
+    if (abre < 0 || abre - desde > 200) return texto.slice(desde, desde + 600);
+    let prof = 0;
+    for (let i = abre; i < texto.length; i++) {
+        if (texto[i] === "{") prof++;
+        else if (texto[i] === "}") { prof--; if (prof === 0) return texto.slice(abre, i + 1); }
+    }
+    return texto.slice(abre);
+}
+
+function ieCamposDesdeUso(bloque) {
+    const campos = [];
+    const vistos = new Set();
+    const re = /\b(?:v|value|val|data|ev)\.([A-Za-z_]\w*)/g;
+    let m;
+    while ((m = re.exec(bloque))) {
+        const name = m[1];
+        if (vistos.has(name) || ["eventKind", "length"].includes(name)) continue;
+        vistos.add(name);
+        const campo = { name, title: ieTitleCase(name.replace(/([a-z])([A-Z])/g, "$1 $2")), type: "DYNAMIC", opcional: true };
+        const cmpBool = new RegExp("\\." + name + "\\s*(?:==|!=)\\s*(?:true|false)\\b|\\b(?:true|false)\\s*(?:==|!=)\\s*\\w+\\." + name + "\\b");
+        const strs = [];
+        const reStr = new RegExp("\\." + name + "\\s*(?:==|!=)\\s*['\"]([^'\"]+)['\"]", "g");
+        let s;
+        while ((s = reStr.exec(bloque))) if (!strs.includes(s[1])) strs.push(s[1]);
+        if (cmpBool.test(bloque)) campo.type = "BOOL";
+        else if (strs.length > 1) { campo.type = "ENUM"; campo.opciones = strs.map((v) => ({ label: v, value: v })); }
+        else if (strs.length === 1) campo.type = "STRING";
+        else if (new RegExp(":\\s*Int\\s*=\\s*[^;]*\\." + name + "\\b").test(bloque)) campo.type = "INTEGER";
+        else if (/^(ease|easeDir|direction)$/i.test(name)) campo.type = "STRING";
+        else if (new RegExp("\\." + name + "\\b").test(bloque)) campo.type = "FLOAT";
+        campos.push(campo);
+    }
+    return campos;
+}
+
+
+function ieFuncionesConEventKind(texto) {
+    const re = /function\s+[A-Za-z_]\w*\s*\(/g;
+    let m, out = "", alguno = false;
+    const rangos = [];
+    while ((m = re.exec(texto))) {
+        const abre = texto.indexOf("{", m.index);
+        if (abre < 0) break;
+        let prof = 0, fin = texto.length;
+        for (let i = abre; i < texto.length; i++) {
+            if (texto[i] === "{") prof++;
+            else if (texto[i] === "}") { prof--; if (prof === 0) { fin = i + 1; break; } }
+        }
+        rangos.push([m.index, fin]);
+        re.lastIndex = abre + 1;
+    }
+    rangos.forEach(([a, b]) => {
+        const cuerpo = texto.slice(a, b);
+        if (/eventKind/.test(cuerpo)) { out += cuerpo + "\n"; alguno = true; }
+    });
+    return alguno ? out : texto;
+}
+
+function ieEventosManejadosEnHxc(textoOriginal) {
+    let texto = ieSinComentariosHxc(textoOriginal);
+    const salida = [];
+    if (!/eventKind/.test(texto)) return salida;
+    texto = ieFuncionesConEventKind(texto);
+    const vars = new Set(["eventKind"]);
+    const reAsig = /\b([A-Za-z_]\w*)\s*(?::\s*String\s*)?=\s*[^;\n]*\beventKind\b/g;
+    let a;
+    while ((a = reAsig.exec(texto))) vars.add(a[1]);
+    const nombres = Array.from(vars).join("|");
+    const reCmp = new RegExp("(?:\\b(?:" + nombres + ")\\b\\s*(?:==|!=)\\s*['\"]([^'\"]+)['\"]|['\"]([^'\"]+)['\"]\\s*(?:==|!=)\\s*(?:[A-Za-z_]\\w*\\.)*\\b(?:" + nombres + ")\\b)", "g");
+    let m;
+    const vistos = new Set();
+    while ((m = reCmp.exec(texto))) {
+        const id = m[1] || m[2];
+        if (!id || vistos.has(id)) continue;
+        vistos.add(id);
+        salida.push({ id, campos: ieCamposDesdeUso(ieBloqueDesde(texto, m.index + m[0].length)) });
+    }
+    const reSw = new RegExp("switch\\s*\\(\\s*(?:[A-Za-z_]\\w*\\.)*(?:" + nombres + ")\\s*\\)\\s*\\{", "g");
+    while ((m = reSw.exec(texto))) {
+        const bloque = ieBloqueDesde(texto, m.index + m[0].length - 1);
+        const reCase = /case\s+['"]([^'"]+)['"]\s*:/g;
+        let c;
+        const casos = [];
+        while ((c = reCase.exec(bloque))) casos.push({ id: c[1], ini: c.index + c[0].length });
+        casos.forEach((cs, i) => {
+            if (vistos.has(cs.id)) return;
+            vistos.add(cs.id);
+            const fin = i + 1 < casos.length ? casos[i + 1].ini : bloque.length;
+            salida.push({ id: cs.id, campos: ieCamposDesdeUso(bloque.slice(cs.ini, fin)) });
+        });
+    }
+    return salida;
+}
+
+function ieIdsEventosBase() {
+    const ids = new Set();
+    try { Object.values(EVENTOS_GCD).forEach((d) => { if (d && d.id) ids.add(String(d.id).toLowerCase()); }); } catch (e) {}
+    return ids;
+}
+
+function ieRegistrarEventoMod(info, nombreArchivo, texto) {
+    const prev = eventosImportadosGCD[info.id];
+    if (prev && !prev._desdeMod) return false;
+    if (prev && prev._desdeMod && prev.campos && prev.campos.length && (!info.campos || !info.campos.length)) return false;
+    const def = iePrepararDef({
+        id: info.id,
+        titulo: info.titulo || ieTitleCase(String(info.id).replace(/([a-z])([A-Z])/g, "$1 $2")),
+        clase: info.clase || "",
+        campos: info.campos || [],
+        avisos: [],
+        icono: info.icono || ieInfoIcono({ id: info.id, rutaIcono: null }),
+        hxc: { nombre: nombreArchivo || "mod.hxc", texto: texto },
+        png: null, xml: null, iconoOmitido: true,
+        importado: Date.now(),
+        _desdeMod: true
+    });
+    eventosImportadosGCD[def.id] = def;
+    return true;
+}
+
+function ieImportarHxcDesdeMod(texto, nombreArchivo) {
+    if (!texto) return [];
+    const ids = [];
+    const base = ieIdsEventosBase();
+    if (/extends\s+[A-Za-z0-9_.]*(?:Scripted)?SongEvent\b/.test(texto)) {
+        try {
+            const r = analizarHxcSongEvent(texto, nombreArchivo || "mod.hxc");
+            (r.eventos || []).forEach((info) => {
+                if (!info || !info.id || base.has(String(info.id).toLowerCase())) return;
+                if (ieRegistrarEventoMod(info, nombreArchivo, texto)) ids.push(info.id);
+            });
+        } catch (e) {}
+    }
+    ieEventosManejadosEnHxc(texto).forEach((info) => {
+        if (base.has(String(info.id).toLowerCase())) return;
+        if (ieRegistrarEventoMod(info, nombreArchivo, texto)) ids.push(info.id);
+    });
+    if (ids.length) {
+        try { ieActualizarEstilos(); } catch (e) {}
+        try { ieRepintarCeldas(); } catch (e) {}
+        if (document.getElementById("ie-unknown-overlay")) { try { avisarEventosNoReconocidosGCD(); } catch (e) {} }
+    }
+    return ids;
+}
+window.ieImportarHxcDesdeMod = ieImportarHxcDesdeMod;
+
+function nkImportarKindsManejadosDesdeMod(texto, nombreArchivo) {
+    const limpio = ieSinComentariosHxc(texto);
+    const ids = [];
+    const re = /\bkind\s*(?:==|!=)\s*['"]([^'"]+)['"]|['"]([^'"]+)['"]\s*(?:==|!=)\s*[\w.]*\bkind\b/g;
+    let m;
+    while ((m = re.exec(limpio))) {
+        const id = m[1] || m[2];
+        if (!id || noteKindsGCD[id]) continue;
+        noteKindsGCD[id] = nkPrepararDef({ id, descripcion: id, estilo: null, clase: "", params: [], avisos: [], hxc: { nombre: nombreArchivo || "mod.hxc", texto }, json: null, xml: null, png: null, valores: {}, importado: Date.now(), _desdeMod: true });
+        ids.push(id);
+    }
+    if (ids.length) { try { renderizarNoteEvents(); } catch (e) {} }
+    return ids;
+}
+window.nkImportarKindsManejadosDesdeMod = nkImportarKindsManejadosDesdeMod;

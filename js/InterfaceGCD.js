@@ -513,6 +513,21 @@
   }
   function openSection(id, btn, teclado) {
     if (screen !== "menu" || busy) return;
+    var rw = window.MenuReworkGCD;
+    var despuesDeSalir = !!(rw && rw.enPasoSalida && rw.enPasoSalida());
+    if (!despuesDeSalir && rw && rw.salir) {
+      if (rw.estaFuera()) return;
+      if (rw.inicioDisponible()) {
+        playEnter();
+        if (btn) select(btn, false, true);
+        rw.salir(function () { mostrarSeccion(id, btn); });
+        return;
+      }
+    }
+    if (despuesDeSalir) {
+      mostrarSeccion(id, btn);
+      return;
+    }
     busy = true;
     // EnterGCD al entrar a un apartado, sea con clic, toque o teclado.
     playEnter();
@@ -522,6 +537,10 @@
     }
     mainEl.classList.add("gcd-leaving");
     later(560, function () {
+      mostrarSeccion(id, btn);
+    });
+  }
+  function mostrarSeccion(id, btn) {
       if (btn) btn.classList.remove("gcd-confirm");
       mainEl.classList.remove("gcd-leaving");
       currentSection = id;
@@ -535,7 +554,6 @@
       busy = false;
       var back = mainEl.querySelector(".gcd-back");
       if (back) back.focus({ preventScroll: true });
-    });
   }
   function goMenu() {
     if (screen !== "section" || busy) return;

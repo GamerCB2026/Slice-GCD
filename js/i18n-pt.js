@@ -10,6 +10,7 @@ window.I18N_PT = {
 "Pulsa una tecla…": "Pressione uma tecla…",
 "Espacio": "Espaço",
 "PlayTest (Minimal Mode)": "PlayTest (Minimal Mode)",
+"Reiniciar": "Reiniciar",
 "Reanudar": "Retomar",
 "PlayTest": "PlayTest",
 "PlayTest: song actual (PC)": "PlayTest: música atual (PC)",
@@ -1444,5 +1445,6 @@ Object.assign(window.I18N_PT, {
 "Preview 5: coloca el .json y los sprites en": "Preview 5: coloque o .json e os sprites em",
 "Clásico: coloca el .json en": "Clássico: coloque o .json em",
 "y sprites en": "e sprites em",
-"dificultad(es)": "dificuldade(s)"
+"dificultad(es)": "dificuldade(s)",
+"Flechas": "Setas"
 });
